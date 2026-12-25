@@ -337,6 +337,19 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 4. 点击浏览器右上角插件图标，填入你的服务地址（例如 `http://1.2.3.4:18610`）和 `MUSE2API_KEY`。
 5. 点击 **「读取并导入」**，秒级同步入库！
 
+### 方式 C：管理台邮箱刷新 Cookie
+
+在管理页 **获取 Cookie** 中填写 Muse 邮箱和验证码地址（例如 `https://xingxuan.si/a/<email>` 或对应的 JSON 接口），点击 **刷新 Cookie**。服务会用现有 Chromium/CDP 打开 muse.ai，请求邮箱验证码，从你提供的地址读取**新于登录前快照**的验证码，登录成功后把 Cookie 写回账号池。
+
+- 若已有账号的标签或 `email` 字段与该邮箱相同（忽略大小写），原地更新该账号 Cookie。
+- 否则新增一个以该邮箱为标签的账号。
+- 原来的扩展、手动复制和粘贴导入保持不变。
+- 登录代理可选：请求里填写代理，或使用匹配账号已保存的代理，或设置 `MUSE2API_LOGIN_PROXY`。都未配置时直连。代理失败不会改直连。
+- 若 Muse 要求人脸、身份核验、注册资料或其它自动化无法完成的步骤，接口返回错误，不会尝试绕过。
+- 部署时同步更新 `cookie_refresh.py` 与重新生成的 `admin.html`，然后重启服务。无需安装 Node。
+
+管理 API：`POST /admin/accounts/cookie-refresh`，JSON 字段 `email`、`verification_url`，可选 `proxy`。
+
 ### 方式 B：Tampermonkey 油猴脚本（跨浏览器免安装扩展）
 对于不想开启开发者模式或使用 Firefox / Safari 的用户，推荐直接使用油猴脚本一键安装：
 

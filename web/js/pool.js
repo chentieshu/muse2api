@@ -209,6 +209,32 @@ document.addEventListener('click', closeRowMenus);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeRowMenus(); });
 window.addEventListener('scroll', closeRowMenus, true);
 
+async function refreshCookiesByEmail(){
+  const email = ($('refreshEmail').value || '').trim();
+  const verification_url = ($('refreshCodeUrl').value || '').trim();
+  const proxy = ($('refreshProxy').value || '').trim();
+  const status = $('refreshCookieStatus');
+  const btn = $('refreshCookieBtn');
+  if (!email) return toast('请输入邮箱地址', 'warn');
+  if (!verification_url) return toast('请输入验证码地址', 'warn');
+  const body = {email, verification_url};
+  if (proxy) body.proxy = proxy;
+  btn.disabled = true;
+  status.textContent = '正在登录 muse.ai 并等待新验证码，请勿关闭页面…';
+  try{
+    const r = await api('/admin/accounts/cookie-refresh', {method:'POST', body: JSON.stringify(body)});
+    const action = r.created ? '已新增账号' : '已更新账号';
+    status.textContent = action + ' ' + (r.account && r.account.label ? r.account.label : email);
+    toast(action + ' Cookie', 'ok');
+    loadPool();
+  }catch(e){
+    status.textContent = e.message;
+    toast('刷新失败：' + e.message, 'bad');
+  }finally{
+    btn.disabled = false;
+  }
+}
+
 async function addAccount(fromManual){
   const labelEl = $(fromManual ? 'mLabel' : 'newLabel');
   const ckEl    = $(fromManual ? 'mCookie' : 'newCookie');
