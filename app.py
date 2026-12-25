@@ -11,6 +11,7 @@ OpenAI 兼容:
   GET    /admin/status
   GET    /admin/accounts
   POST   /admin/accounts            （单条 / 批量文本 / 批量数组）
+  POST   /admin/accounts/cookie-refresh  （邮箱 + 验证码地址刷新 Cookie）
   PATCH  /admin/accounts/{id}       （改标签、启用/禁用）
   DELETE /admin/accounts/{id}
   POST   /admin/accounts/{id}/test  （真实打开 muse.ai 验证会话是否有效）
@@ -69,6 +70,8 @@ from store import (
 )
 from generation_timing import QueuePolicy, QueueSettings, TaskTiming
 from proxy import normalize_server, request_proxy_context, split_proxy_url
+from cookie_refresh import (CookieRefreshChallenge, CookieRefreshError,
+                            refresh_account_cookies)
 from thumbnails import (VIDEO_FORMATS, ThumbnailUnavailable, clear_thumbnail,
                         source_version, video_thumbnail)
 
@@ -765,6 +768,12 @@ class AccountPatch(BaseModel):
 
 class ProxyTestRequest(BaseModel):
     proxy: AccountProxy
+
+
+class CookieRefreshRequest(BaseModel):
+    email: str
+    verification_url: str
+    proxy: Any = None
 
 
 # ------------------------- 提示词构造 -------------------------
@@ -2732,6 +2741,34 @@ def list_accounts(_=Depends(auth)):
     return {"accounts": store.list_accounts(), "stats": store.stats()}
 
 
+@app.post("/admin/accounts/cookie-refresh")
+async def cookie_refresh_account(req: CookieRefreshRequest, _=Depends(auth)):
+    """Log into muse.ai with email + verification URL and save the cookies."""
+    proxy = req.proxy
+    if isinstance(proxy, dict) and proxy:
+        proxy = AccountProxy.model_validate(proxy).configuration()
+    elif isinstance(proxy, str):
+        proxy = proxy.strip() or None
+    else:
+        proxy = None
+
+    existing = store.find_account_by_email((req.email or "").strip())
+    if existing and existing["id"] in ACCOUNT_POOL.busy_accounts:
+        raise HTTPException(409, "账号正在执行任务或检测，请稍后再刷新 Cookie")
+
+    def _run():
+        return refresh_account_cookies(
+            store, engine, req.email, req.verification_url, proxy=proxy,
+            timeout=CFG.cookie_refresh_timeout)
+
+    try:
+        return await asyncio.to_thread(_run)
+    except CookieRefreshChallenge as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except CookieRefreshError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/admin/accounts")
 def add_account(req: AccountRequest, _=Depends(auth)):
     proxy = req.proxy.configuration() if req.proxy else None
@@ -3522,6 +3559,7 @@ REPO_URL = f"https://github.com/{REPO_SLUG}"
 MANAGED_DEPLOYMENT = os.environ.get("MUSE2API_MANAGED_DEPLOYMENT", "0") == "1"
 TRACKED_REPO_PATHS = [
     "app.py", "engine.py", "store.py", "cdp.py", "config.py", "proxy.py",
+    "cookie_refresh.py",
     "generation_timing.py", "thumbnails.py", "GENERATION_QUEUE.md", "VERSION_REPORTING.md",
     "admin.html", "README.md", "version.json", "requirements.txt",
     "Dockerfile", "docker-compose.yml", ".env.example", ".gitignore",

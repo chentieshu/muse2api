@@ -177,7 +177,7 @@ class Store:
 
     # ---------- 账号 ----------
     def add_account(self, cookies: dict, label: str = "",
-                    cookies_exp: dict | None = None) -> dict:
+                    cookies_exp: dict | None = None, email: str = "") -> dict:
         with _LOCK:
             aid = uuid.uuid4().hex[:12]
             ck, exp = clean_auth_cookies(cookies, cookies_exp)
@@ -188,9 +188,43 @@ class Store:
                    "enabled": True, "created_at": now,
                    "last_used": None, "last_keepalive": None, "use_count": 0,
                    "ok": None, "note": "", "synced_at": None}
+            if email:
+                acc["email"] = email
             self.accounts.append(acc)
             _write(self.cfg.accounts_file, self.accounts)
             return acc
+
+    def find_account_by_email(self, email: str) -> dict | None:
+        needle = (email or "").strip().lower()
+        if not needle:
+            return None
+        with _LOCK:
+            for account in self.accounts:
+                stored = str(account.get("email") or "").strip().lower()
+                label = str(account.get("label") or "").strip().lower()
+                if stored == needle or label == needle:
+                    return account
+            return None
+
+    def save_refreshed_cookies(self, email: str, cookies: dict,
+                               cookies_exp: dict | None = None) -> dict:
+        """Update a matching account in place, or add one labeled with the email."""
+        email = (email or "").strip()
+        existing = self.find_account_by_email(email)
+        now = int(time.time())
+        if existing:
+            acc = self.update_account(
+                existing["id"], cookies=cookies, cookies_exp=cookies_exp or {},
+                email=email, ok=None, note="已通过邮箱刷新 cookie",
+                expiry_anchor=now)
+            result = dict(acc or existing)
+            result["_created"] = False
+            return result
+        acc = self.add_account(cookies, label=email, cookies_exp=cookies_exp,
+                               email=email)
+        result = dict(acc)
+        result["_created"] = True
+        return result
 
     @staticmethod
     def public_account(account: dict) -> dict:

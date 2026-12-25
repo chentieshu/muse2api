@@ -6,7 +6,7 @@
       </div>
       <div>
         <h1>获取 Cookie</h1>
-        <p class="page-sub">安装浏览器扩展、手动复制或使用本机脚本导入 muse.ai 登录态。</p>
+        <p class="page-sub">安装浏览器扩展、手动复制、使用本机脚本，或用邮箱和验证码地址刷新 muse.ai 登录态。</p>
       </div>
     </div>
 
@@ -216,6 +216,37 @@
           ③ 在弹出的浏览器窗口里登录 muse.ai → 脚本自动抓取并上传 → 自动关窗。
         </div>
       </div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <svg class="h-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 8h16"/><path d="M8 12h8"/><path d="M8 16h5"/></svg>
+        邮箱刷新 Cookie <span class="tag">服务器登录</span>
+      </h3>
+      <div class="hint">
+        填写 Muse 账号邮箱和验证码页面地址后，服务会在本机 Chromium 里登录 muse.ai，
+        读取验证码并保存 Cookie。若账号池里已有相同标签或邮箱的账号，会原地更新；否则新增一个以该邮箱为标签的账号。
+        原来的粘贴导入仍然可用。若 Muse 要求人脸或其它人工验证，刷新会停止并显示错误。
+      </div>
+      <div class="add-acc-grid" style="margin-top:10px">
+        <div class="add-acc-cookie">
+          <label for="refreshEmail">邮箱地址</label>
+          <input type="text" id="refreshEmail" placeholder="name@example.com" autocomplete="off" spellcheck="false">
+          <label for="refreshCodeUrl" style="margin-top:10px">验证码地址</label>
+          <input type="text" id="refreshCodeUrl" placeholder="https://example.com/a/name@example.com" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="add-acc-side">
+          <div>
+            <label for="refreshProxy">登录代理（可选）</label>
+            <input type="text" id="refreshProxy" placeholder="http://user:password@host:port" autocomplete="off" spellcheck="false">
+            <div class="hint" style="margin:6px 0 0">留空时优先使用匹配账号已保存的代理，其次使用环境变量 <code>MUSE2API_LOGIN_PROXY</code>。代理失败不会改直连。</div>
+          </div>
+          <div class="add-acc-actions">
+            <button class="primary-lg" id="refreshCookieBtn" onclick="refreshCookiesByEmail()">刷新 Cookie</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint" id="refreshCookieStatus" role="status" aria-live="polite" style="margin:12px 0 0"></div>
     </div>
 
     <div class="card">
