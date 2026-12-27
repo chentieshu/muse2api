@@ -93,7 +93,7 @@ class Config:
     # 鉴权
     api_key: str = field(default_factory=lambda: _env("MUSE2API_KEY", "").strip())
 
-    # 对外地址（管理页面显示「接入地址」用；留空则页面用当前域名兜底）
+    # 对外地址，用于 API 链接和代理改写 Host 后的工作台来源校验。
     public_base: str = field(
         default_factory=lambda: _env("MUSE2API_PUBLIC_BASE", ""))
 

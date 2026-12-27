@@ -37,7 +37,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 18610
 
 - 停机备份 `.env` 和整个 `data/`，包括 SQLite 数据库和日志文件。账号池、历史任务和媒体仍保留。工作台使用独立的本地账号体系，不迁移其他站点的账号。先更新依赖并运行一次 `python tools/init_owner.py`，无默认密码，公开注册无法成为总管理员。
 - `data/studio.sqlite3` 保存密码哈希、会话摘要、权限、任务归属、审计记录和签名密钥。请与媒体文件一同备份、恢复，并限制目录访问。单实例、单 Uvicorn worker 运行，勿将数据目录映射为静态站点。回退时同时恢复代码和升级前的数据备份，防止旧版公开新增作品。
-- 网页使用有效期 7 天的 HttpOnly 会话。远程访问必须启用 HTTPS，反向代理应保留原始 Host 和端口，禁用缓存。写操作需要同源请求及 `X-Studio: 1`。只有总管理员可访问 `/admin`、账号池和全站任务、媒体。普通用户通过 `/api/tasks` 和 `/api/media` 访问自己的记录。
+- 网页使用有效期 7 天的 HttpOnly 会话。远程访问必须启用 HTTPS，反向代理应禁用缓存并保留原始 Host 和端口。代理改写 Host 时请设置 `MUSE2API_PUBLIC_BASE`。写操作需要同源请求及 `X-Studio: 1`。只有总管理员可访问 `/admin`、账号池和全站任务、媒体。普通用户通过 `/api/tasks` 和 `/api/media` 访问自己的记录。
 - 已有模型客户端继续使用 `MUSE2API_KEY` 调用 `/v1`。此密钥没有后台权限。旧匿名媒体链接失效，历史存量文件归入 API 存储。API 返回的带签名下载链接有效 1 小时，任何持有链接者均可在有效期内读取。重新查询 API 任务可获取新链接，也可凭 API Key 下载 API 媒体。网页作品始终需要有效会话。
 - 请手动更新导入工具，使用总管理员签发的一次性导入凭证。后台在线更新默认跟踪 `chentieshu/muse2api` 的 `main`，并校验目标版本的 `standalone_studio` 标记。
 
@@ -254,6 +254,7 @@ docker compose up -d
 ### 反向代理与小内存实例
 
 - 建议将服务绑定至本机，在反向代理配置 HTTPS。也可通过 `ssh -L 18610:127.0.0.1:18610 <服务器>` 隧道访问本机地址。
+- **登录提示「仅允许同源请求」时**，先检查代理是否保留浏览器的 `Host`、`Origin` 和 `X-Studio` 请求头。如果网关把 Host 改成内部地址，请在 `.env` 中填写实际工作台入口，例如 `MUSE2API_PUBLIC_BASE=https://studio.example.com:7443`，然后重启服务。此配置只额外信任该地址的协议、主机和端口组合。请勿使用通配符或其他站点的地址。工作台不会根据 `X-Forwarded-Host` 自动放行来源。
 - **参考图是本服务自己生成的媒体时，用 data URL 传。** 参考图 URL 只允许公网地址（防 SSRF），所以把 `http://127.0.0.1:18610/v1/media/xxx.webp` 或内网地址当 `image_url` 传给 `/v1/videos` 会被拒绝。先下载再转成 `data:image/webp;base64,...` 传；只有可信的单用户部署才考虑 `MUSE2API_REF_IMAGE_PRIVATE_FETCH=1`。
 - **`POST /v1/images/tasks` 返回 HTTP 202 是正常受理**，按下文「v1.5.2」一节轮询；`POST /v1/videos` 返回 200 和 `status: queued`，同样轮询 `GET /v1/videos/{id}`。
 - **并发要按账号数和内存定。** 没设置 `MUSE2API_CONCURRENCY` 时 `config.py` 的默认值是 8（`.env.example` 写的是 2）。每次对话或生成都要独占一个账号，所以只有一个账号时并发设多少都是串行，调大只会多占内存。2 GB 机器上服务（含 Chromium）空闲约 600 MB，对话 + 生图 + 文生视频一轮峰值约 870 MB：建议设为 `1`，加 swap，并在 systemd 里设 `OOMScoreAdjust=600`、`MemoryHigh=`（内存紧张时先回收、必要时先杀本服务，而不是 sshd 等关键进程）。
@@ -590,7 +591,7 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 | `MUSE2API_KEY` | 自动生成 | 模型 API 鉴权密钥 |
 | `MUSE2API_HOST` | `127.0.0.1` | 监听 IP（Docker 内建议 `0.0.0.0`） |
 | `MUSE2API_PORT` | `18610` | 服务运行端口 |
-| `MUSE2API_PUBLIC_BASE` | `空` | 对外完整 URL 前缀，留空时前端自动识别访问来源 |
+| `MUSE2API_PUBLIC_BASE` | `空` | 对外 URL 前缀，同时用于识别反向代理后的工作台来源。留空时按请求 Host 校验 |
 | `MUSE2API_CHROMIUM` | `chromium` | 浏览器可执行程序完整路径 |
 | `MUSE2API_CDP_PORT` | `19210` | 内部 CDP 调试通信端口 |
 | `MUSE2API_CONCURRENCY` | `2` | 最大并发生成任务数（支持随服务器资源自由调高，默认 2） |
@@ -622,6 +623,7 @@ python tests/test_ref_image_safety.py
 python3 tools/build_admin.py
 python3 tools/build_admin.py --check
 python3 tests/test_studio.py
+python3 tests/test_studio_proxy.py
 python3 tools/check_canvas.py
 ```
 

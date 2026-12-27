@@ -135,7 +135,7 @@ if not log.handlers:
 CFG.ensure_dirs()
 app = FastAPI(title="lvovl", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 site = studio.Studio(CFG)
-app.add_middleware(studio.BrowserBoundary)
+app.add_middleware(studio.BrowserBoundary, public_base=CFG.public_base)
 
 store = Store(CFG)
 engine = MuseEngine(CFG)
