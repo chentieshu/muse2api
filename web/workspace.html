@@ -8,11 +8,12 @@
 <link rel="icon" type="image/svg+xml" href="{{brand_icon}}">
 <title>lvovl · 创作工作台</title>
 <!-- @style canvas/board.css -->
+<!-- @style canvas/composer.css -->
 <!-- @style styles/workspace.css -->
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="canvas" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16m0-10h11"/></symbol>
+  <symbol id="canvas-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16m0-10h11"/></symbol>
   <symbol id="tasks" viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8 8 0 1 1 .9 6M12 8v5l3 2"/></symbol>
   <symbol id="library" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 2-2 5 4"/><circle cx="15" cy="9" r="1.6"/></symbol>
   <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></symbol>
@@ -59,17 +60,17 @@
   </section>
 </main>
 <div id="app" hidden>
-  <aside>
+  <aside class="workspace-nav" aria-label="工作台导航">
     <div class="brand"><img src="{{brand_icon}}" alt="">lvovl</div>
     <nav>
-      <button data-view="create"><svg><use href="#canvas"/></svg>创作画布</button>
+      <button data-view="create"><svg><use href="#canvas-icon"/></svg>创作画布</button>
       <button data-view="history"><svg><use href="#tasks"/></svg>我的任务<span id="running"></span></button>
       <button data-view="works"><svg><use href="#library"/></svg>我的作品</button>
     </nav>
     <div class="account">
-      <a href="/admin" hidden id="console"><svg><use href="#shield"/></svg>管理后台</a>
-      <button data-view="account" aria-label="个人设置"><svg><use href="#settings"/></svg><span id="identity"></span></button>
-      <button id="logout" title="退出登录" aria-label="退出登录"><svg><use href="#exit"/></svg>退出登录</button>
+      <a href="/admin" hidden id="console" aria-label="管理后台" title="管理后台"><svg><use href="#shield"/></svg><span>管理后台</span></a>
+      <button data-view="account" aria-label="个人设置" title="个人设置"><span id="avatar"></span><span id="identity"></span></button>
+      <button id="logout" title="退出登录" aria-label="退出登录"><svg><use href="#exit"/></svg></button>
     </div>
   </aside>
   <main id="desk">
@@ -97,6 +98,11 @@
 </div>
 <dialog id="details"><button class="close" aria-label="关闭">×</button><div id="preview"></div><p></p><div class="actions"></div></dialog>
 <div id="toast" role="status" hidden></div>
+<!-- @script canvas/shared.js -->
+<!-- @script canvas/template.js -->
+<!-- @script canvas/scene.js -->
+<!-- @script canvas/frames.js -->
+<!-- @script canvas/composer.js -->
 <!-- @script canvas/board.js -->
 <!-- @script js/playground.js -->
 <!-- @script js/workspace.js -->
