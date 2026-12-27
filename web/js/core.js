@@ -1,69 +1,15 @@
 /* ================= 基础 ================= */
 const $ = id => document.getElementById(id);
-const KEY_STORE = 'muse2api_key';
-let KEY = localStorage.getItem(KEY_STORE) || new URLSearchParams(location.search).get('key') || '';
-$('key').value = KEY;
+try { localStorage.removeItem('muse2api_key'); } catch {}
+if (location.search) history.replaceState(null, '', '/admin');
+if (location.hash==='#canvas') location.replace('/#canvas');
 $('dBase').textContent = location.origin + '/v1';
-
-/* 登录状态：控制提示条和 Key 输入框高亮 */
-let authOK = null;
+let authOK = true;
 function setAuth(ok){
-  if (authOK === ok) return;
-  authOK = ok;
-  document.dispatchEvent(new Event('admin-auth'));
-  $('authBanner').classList.toggle('show', !ok);
-  $('keyBox').classList.toggle('ok', ok);
-  $('keyBox').classList.toggle('miss', !ok);
-  $('keyLbl').textContent = ok ? '✓ 已登录' : KEY ? 'API Key 无效' : 'API Key 必填';
+  authOK=ok;
+  if (!ok) location.replace('/');
 }
-
-let keyAttempt = 0;
-$('key').addEventListener('input', event => {
-  ++keyAttempt; // Ignore pending validation if the user edits the field.
-  if (event.inputType === 'insertFromPaste' && event.target.value.trim()) saveKey(false);
-});
-$('key').addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.isComposing) saveKey();
-});
-
-async function saveKey(remember = true){
-  const candidate = $('key').value.trim();
-  const attempt = ++keyAttempt;
-  if (!candidate){
-    KEY = '';
-    localStorage.removeItem(KEY_STORE);
-    authOK = null;
-    setAuth(false);
-    toast('已清除 API Key', 'warn');
-    return;
-  }
-  // Validate before replacing a working key or writing to browser storage.
-  try {
-    const r = await fetch('/admin/status', {headers:{Authorization:'Bearer ' + candidate}});
-    if (attempt !== keyAttempt) return;
-    if (r.status === 401){
-      $('key').value = KEY;
-      return toast('密钥无效，请检查粘贴的内容', 'bad');
-    }
-    if (!r.ok || typeof (await r.json()).browser_running !== 'boolean') throw new Error();
-  } catch (e) {
-    if (attempt === keyAttempt) toast('无法验证密钥，请稍后重试', 'warn');
-    return;
-  }
-  if (attempt !== keyAttempt) return;
-  if (KEY !== candidate) authOK = null;
-  KEY = candidate;
-  setAuth(true);
-  if (remember){
-    try {
-      localStorage.setItem(KEY_STORE, KEY);
-      toast('API Key 已保存到本机浏览器，下次打开自动带上', 'ok');
-    } catch (e) { toast('本页已登录，浏览器未能保存密钥', 'warn'); }
-  } else {
-    toast('已验证，仅本页有效。点击「保存」可记住密钥', 'ok');
-  }
-  refreshAll();
-}
+$('signOut').onclick = () => api('/api/auth/logout',{method:'POST'}).then(()=>location.replace('/')).catch(e=>toast(e.message,'bad'));
 
 function toast(msg, kind){
   const d = document.createElement('div');
@@ -76,20 +22,14 @@ function toast(msg, kind){
 
 async function api(path, opts){
   opts = opts || {};
-  opts.headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
-  const requestKey = KEY;
-  const checksAuth = ['/admin/status', '/admin/accounts', '/admin/apikey'].includes(path);
-  if (requestKey) opts.headers['Authorization'] = 'Bearer ' + requestKey;
+  opts.headers = Object.assign({'Content-Type':'application/json', 'X-Studio':'1'}, opts.headers || {});
+  opts.credentials = 'same-origin';
   const r = await fetch(path, opts);
   const txt = await r.text();
   let data; try { data = JSON.parse(txt); } catch(e){ data = null; }
-  // Public update checks, proxy errors and responses for previous keys cannot prove login.
-  if (checksAuth && requestKey === KEY){
-    if (r.status === 401) setAuth(false);
-    else if (r.ok && data) setAuth(true);
-  }
-  if (r.status === 401){
-    throw Object.assign(new Error('API Key 未填写或填写错误'), {status:r.status});
+  if (r.status===401 || r.status===403) {
+    if (path==='/admin/status' || path==='/admin/accounts') setAuth(false);
+    throw Object.assign(new Error('需要总管理员登录'), {status:r.status});
   }
   if (!r.ok) {
     let msg = '';
@@ -170,6 +110,9 @@ function setCookieOpt(opt){
 }
 document.querySelectorAll('nav.tabs button').forEach(b => {
   b.onclick = () => {
+    if (b.dataset.t==='play') { location.assign('/#canvas'); return; }
+    if (b.dataset.t==='users') loadUsers();
+    if (b.dataset.t==='settings') loadApikey();
     closeMediaPreview();
     document.querySelectorAll('nav.tabs button').forEach(x => x.classList.remove('active'));
     document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
@@ -177,7 +120,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => {
     $('tab-' + b.dataset.t).classList.add('active');
     if (b.dataset.t === 'tasks') loadTasks();
     if (b.dataset.t === 'media') loadMedia();
-    if (b.dataset.t === 'cookie') $('cmdText').textContent = buildCmd($('inBase').value);
+    if (b.dataset.t === 'cookie') {fillExtFields(location.origin); $('cmdText').textContent = buildCmd();}
   };
 });
 (() => {
@@ -204,7 +147,7 @@ async function loadApikey(){
   }catch(e){
     $('inBase').value = location.origin + '/v1';
     fillExtFields(location.origin);
-    $('cmdText').textContent = '（先在右上角填入 API Key，这里会生成完整命令）';
+    $('cmdText').textContent = buildCmd();
   }
 }
 
@@ -220,7 +163,7 @@ function toggleKey(){ keyShown = !keyShown; renderKey(); }
 
 function buildCmd(baseUrl){
   const root = (baseUrl || location.origin).replace(/\/v1\/?$/, '').replace(/\/+$/, '');
-  return `python get_muse_cookie.py --base ${root} --key ${realKey || '你的API_KEY'} --label muse-01`;
+  return `python get_muse_cookie.py --base ${root} --label muse-01`;
 }
 
 async function copyText(v){
@@ -242,12 +185,19 @@ async function copyKey(){ await copyText(realKey); }
 async function copyCmd(){ await copyText($('cmdText').textContent); }
 async function copyExKey(){ await copyText($('exKey').value); }
 
-/* 扩展方案：把 BASE URL / API Key 填进页面上的复制框 */
+/* Import tickets are independent of the model API key. */
 function fillExtFields(baseUrl){
   const root = (baseUrl || location.origin)
     .replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
   if ($('exBase')) $('exBase').value = root;
-  if ($('exKey')) $('exKey').value = realKey || '';
+}
+async function issueImport(){
+  try {
+    const {ticket} = await api('/admin/import-ticket',{method:'POST'});
+    $('exKey').value = ticket;
+    await copyText(ticket);
+    setTimeout(()=>{ if ($('exKey').value===ticket) $('exKey').value=''; },300000);
+  } catch (e) { toast(e.message,'bad'); }
 }
 async function loadExtFiles(){
   const el = $('extFiles');
@@ -269,10 +219,6 @@ async function rotateKey(){
   try{
     const d = await api('/admin/apikey/rotate', {method:'POST'});
     realKey = d.api_key;
-    ++keyAttempt;
-    KEY = d.api_key;
-    localStorage.setItem(KEY_STORE, KEY);
-    $('key').value = KEY;
     keyShown = true; renderKey();
     $('cmdText').textContent = buildCmd($('inBase').value);
     toast('已生成新 Key 并立即生效，本页已自动更新', 'ok');

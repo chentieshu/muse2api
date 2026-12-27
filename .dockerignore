@@ -1,0 +1,18 @@
+# Only application files belong in the build context.
+**
+!Dockerfile
+!requirements.txt
+!*.py
+!admin.html
+!workspace.html
+!version.json
+!deploy/
+!deploy/**
+!extension/
+!extension/**
+!tools/
+!tools/**
+**/__pycache__/
+**/*.pyc
+**/.env*
+**/*.key

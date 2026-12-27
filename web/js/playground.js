@@ -1,12 +1,11 @@
-/* Admin canvas: one creation request per action. Only reads are retried. */
-(() => {
-  const board = $('playBoard');
-  const l = board.tr;
+/* Browser workspace. Keep credentials out of task state. Only retry reads. */
+async function mountBoard(board, user, api, showDetails, onChange) {
+  const storage = 'muse:paused:' + user.id;
   const jobs = new Map();
-  const storage = 'muse2api:board:1';
-  const endpoint = kind => kind === 'image' ? '/v1/images/tasks' : '/v1/videos';
+  const l = board.tr;
   const ended = job => ['done','failed'].includes(job.phase);
-  let currentKey = KEY, loaded = false;
+  board.setTools(!!user.image, !!user.video);
+  if (!user.image && !user.video) board.querySelector('.mc-empty span').textContent = '暂未开通生成权限，请联系总管理员。';
 
   board.readImage = file => new Promise((resolve,reject) => {
     if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5000000) {
@@ -22,21 +21,16 @@
     board.update(Array.from(jobs.values(),job => ({
       id:job.id, kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
       startedAt:job.startedAt, finishedAt:job.finishedAt, phase:job.phase, url:job.url,
-      error:job.error, hasReference:job.hasReference, detail:job.response ? 'json' : '',
+      error:job.error, hasReference:job.hasReference, detail:job.response ? 'info' : '',
       canPause:!!job.taskId && !ended(job) && job.phase !== 'paused',
       canResume:!!job.taskId && job.phase === 'paused'
     })));
+    onChange(Array.from(jobs.values()));
   }
-  // Never cache prompts, media, raw responses, references or credentials here.
   function save() {
-    const records = Array.from(jobs.values()).filter(j=>j.taskId);
-    try {
-      sessionStorage.setItem(storage,JSON.stringify(records.map(j=>({
-        taskId:j.taskId, kind:j.kind, size:j.size, duration:j.duration, startedAt:j.startedAt,
-        hasReference:j.hasReference, paused:j.phase === 'paused', finishedAt:j.finishedAt
-      }))));
-    } catch {
-      board.warn(l('无法保存任务号，请在任务记录中查看。','Unable to save task IDs. Check Tasks.'));
+    const paused = Array.from(jobs.values()).filter(j=>j.taskId && j.phase==='paused');
+    try { sessionStorage.setItem(storage,JSON.stringify(paused.map(j=>j.taskId))); } catch {
+      board.warn('无法保存暂停状态，刷新后可在我的任务中查看。');
     }
   }
   function pause(job,message) {
@@ -50,17 +44,17 @@
     job.response = r;
     job.prompt = r.prompt || job.prompt;
     job.error = '';
-    const status = _normTaskStatus(r.status);
+    const status = r.status;
     if (status === 'failed' || status === 'cancelled' || status === 'canceled') {
       job.error = r.error?.message || r.error || l('生成失败','Generation failed');
       job.phase = 'failed';
-    } else if (status === 'succeeded') {
+    } else if (status === 'completed' || status === 'succeeded') {
       const raw = r.data?.[0]?.url || r.result?.url || r.url || r.video?.url;
       let url;
       try { if (raw) url = new URL(raw,location.href); } catch { /* invalid media URL */ }
-      if (url && /^\/v1\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
+      if (url && /^\/api\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
       job.phase = 'done';
-      if ($('tab-media').classList.contains('active')) loadMedia();
+
     } else if (status === 'processing') job.phase = 'generating';
     else if (status === 'queued') job.phase = 'queued';
     else throw Error(l('无法识别任务状态','Unknown task status'));
@@ -97,7 +91,7 @@
       if (signal.aborted) return;
       if (!navigator.onLine) { job.phase='retrying'; render(); continue; }
       try {
-        const r = await api(endpoint(job.kind)+'/'+encodeURIComponent(job.taskId),{
+        const r = await api('/api/tasks/'+encodeURIComponent(job.taskId),{
           signal:AbortSignal.any([signal,AbortSignal.timeout(25000)]),cache:'no-store'
         });
         if (signal.aborted || !jobs.has(job.id)) return;
@@ -119,41 +113,28 @@
     if (!signal.aborted) save();
   }
 
-  function restore() {
-    if (currentKey !== KEY || !authOK) {
-      if (currentKey !== KEY) {
-        try { sessionStorage.removeItem(storage); } catch { /* unavailable */ }
-      }
-      for (const job of jobs.values()) job.poll?.abort();
-      jobs.clear();
-      board.closePreview();
-      $('playDetails').close();
-      $('playDetails').querySelector('pre').textContent = '';
-      board.clearDrafts();
-      loaded = false;
-      currentKey = KEY;
-      render();
-    }
-    if (loaded || !authOK || !$('tab-play').classList.contains('active')) return;
-    loaded = true;
-    let records;
-    try { records = JSON.parse(sessionStorage.getItem(storage) || '[]'); } catch { return; }
-    if (!Array.isArray(records)) return;
-    for (const r of records) {
-      if (!r || !['image','video'].includes(r.kind) || !/^[a-zA-Z0-9_-]{1,132}$/.test(r.taskId)) continue;
-      const job = {id:r.taskId,taskId:r.taskId,kind:r.kind,size:r.size,duration:r.duration,
-        hasReference:r.hasReference,startedAt:r.startedAt,finishedAt:r.finishedAt,phase:r.paused?'paused':'submitted'};
+  async function restore() {
+    const {tasks} = await api('/api/tasks');
+    let paused;
+    try { paused = new Set(JSON.parse(sessionStorage.getItem(storage) || '[]')); }
+    catch { paused = new Set(); }
+    const all = tasks.filter((t,i) => i < 24 || ['queued','processing'].includes(t.status));
+    for (const r of all.reverse()) {
+      const job = {id:r.id,taskId:r.id,kind:r.kind,size:r.size,duration:r.duration,
+        hasReference:r.has_reference,startedAt:r.created_at*1000};
       jobs.set(job.id,job);
+      apply(job,r);
+      if (!ended(job) && paused.has(r.id)) { job.phase='paused'; job.finishedAt=Date.now(); }
     }
-    for (const job of jobs.values()) if (job.phase !== 'paused') watch(job,true);
     render();
+    for (const job of jobs.values()) if (!ended(job) && job.phase !== 'paused') watch(job);
   }
 
   async function submit(job,reference) {
     const body = {prompt:job.prompt,size:job.size,reference_image:reference,
-      ...(job.kind === 'video' ? {duration:job.duration} : {timeout:600})};
+      ...(job.kind === 'video' ? {duration:job.duration} : {})};
     try {
-      const r = await api(endpoint(job.kind),{
+      const r = await api('/api/tasks/'+job.kind,{
         method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90000),
         headers:job.kind === 'image' ? {'Idempotency-Key':job.id} : {}
       });
@@ -175,7 +156,7 @@
     }
   }
   board.onCreate = data => {
-    if (!authOK) { board.warn(l('请先验证 API Key','Verify your API key first')); return false; }
+    if (!user[data.kind]) { board.warn('生成权限已关闭'); return false; }
     const {reference_image,...options} = data;
     const id = crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-');
     const job = {...options, id, startedAt:Date.now(),phase:'connecting',hasReference:!!reference_image};
@@ -194,20 +175,10 @@
     if (!job) return;
     if (action === 'pause') pause(job,l('只暂停查询，任务仍可能运行。','Checks paused. Generation may continue.'));
     if (action === 'resume') watch(job,true);
-    if (action === 'json') {
-      $('playDetails').querySelector('pre').textContent = JSON.stringify(job.response,null,2);
-      $('playDetails').showModal();
-    }
+    if (action === 'info') showDetails(job.response);
   };
-  document.addEventListener('admin-auth',restore);
-  document.querySelector('nav.tabs').addEventListener('click',e => {
-    const tab = e.target.closest('button[data-t]');
-    if (!tab) return;
-    const active = tab.dataset.t === 'play';
-    if (active || location.hash === '#canvas') {
-      history.replaceState(history.state,'',location.pathname+location.search+(active?'#canvas':''));
-    }
-    if (active) restore();
-  });
-  if (location.hash === '#canvas') goTab('play');
-})();
+  board.querySelector('form').inert = true;
+  try { await restore(); }
+  catch (e) { board.warn(e.message); }
+  finally { board.querySelector('form').inert = false; }
+}

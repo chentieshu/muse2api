@@ -15,7 +15,7 @@ function fixture({incognito = false, tab = true, stores, cookies, language = 'zh
     return elements.get(id);
   };
   element('base').value = 'https://test.invalid';
-  element('key').value = 'fixture-key';
+  element('key').value = 'import_fixture';
   const context = vm.createContext({
     document: {getElementById: element, querySelectorAll: () => [], documentElement: {}, title: ''},
     navigator: {language}, localStorage: {getItem: () => null},
@@ -76,6 +76,8 @@ for (const options of [{tab: false}, {stores: [{id: 'wrong-default', tabIds: [99
   const f = fixture({incognito: true, cookies: [cookie('httpOnly%3Afixture%2Bvalue', {expirationDate:2000000000})]});
   await f.run('run()');
   assert.equal(f.calls.uploads.length, 1);
+  assert.equal(f.calls.uploads[0].url, 'https://test.invalid/api/import');
+  assert.equal(f.element('key').value, '');
   assert.equal(f.calls.uploads[0].body.cookies.hatch_sess, 'httpOnly%3Afixture%2Bvalue');
   assert.equal(f.calls.uploads[0].body.expires.hatch_sess, 2000000000);
   assert.match(f.element('log').innerHTML, /Cookie 来源：当前无痕\/InPrivate窗口/);

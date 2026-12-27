@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Bundle modular web/ sources into the single-file root admin.html.
+"""Bundle modular web/ sources into standalone admin.html and workspace.html.
 
-Supported directives in web/index.html (on their own lines):
+Supported directives in both entry files (on their own lines):
   <!-- @include relative/path.html -->   Inline an HTML partial
   <!-- @style relative/path.css -->      Inline CSS (adjacent directives merge into one <style>)
   <!-- @script relative/path.js -->      Inline JS  (adjacent directives merge into one <script>)
 
 Usage:
-  python3 tools/build_admin.py           # Build admin.html
-  python3 tools/build_admin.py --check   # Exit non-zero if admin.html is out of date
+  python3 tools/build_admin.py           # Build both pages
+  python3 tools/build_admin.py --check   # Exit non-zero if either page is out of date
 """
 from __future__ import annotations
 
@@ -27,13 +27,13 @@ DIRECTIVE_RE = re.compile(r"^\s*<!--\s*@(include|style|script)\s+([^\s]+)\s*-->\
 
 def _read_part(rel_path: str) -> str:
     path = (WEB_DIR / rel_path).resolve()
-    if not str(path).startswith(str(WEB_DIR.resolve())):
+    if not path.is_relative_to(WEB_DIR.resolve()):
         raise ValueError(f"Path escapes web/: {rel_path}")
     return path.read_text(encoding="utf-8").rstrip("\n")
 
 
-def build_html() -> str:
-    lines = ENTRY.read_text(encoding="utf-8").splitlines()
+def build_html(entry=ENTRY) -> str:
+    lines = entry.read_text(encoding="utf-8").splitlines()
     out: list[str] = []
     i = 0
     n = len(lines)
@@ -68,21 +68,20 @@ def build_html() -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build single-file admin.html from web/")
-    parser.add_argument("--check", action="store_true", help="Verify admin.html matches web/ without writing")
+    parser = argparse.ArgumentParser(description="Build both single-file pages from web/")
+    parser.add_argument("--check", action="store_true", help="Verify both pages match web/ without writing")
     args = parser.parse_args()
 
-    rendered = build_html()
-    if args.check:
-        current = OUTPUT.read_text(encoding="utf-8") if OUTPUT.exists() else ""
-        if current != rendered:
-            print("admin.html is out of date. Run: python3 tools/build_admin.py", file=sys.stderr)
-            return 1
-        print("OK: admin.html is up to date.")
-        return 0
-
-    OUTPUT.write_text(rendered, encoding="utf-8")
-    print(f"Built {OUTPUT.relative_to(ROOT)} ({len(rendered.encode('utf-8'))} bytes)")
+    for entry, output in [(ENTRY, OUTPUT), (WEB_DIR / "workspace.html", ROOT / "workspace.html")]:
+        rendered = build_html(entry)
+        if args.check:
+            if not output.exists() or output.read_text(encoding="utf-8") != rendered:
+                print(f"{output.name} is out of date. Run: python3 tools/build_admin.py", file=sys.stderr)
+                return 1
+            print(f"OK: {output.name} is up to date.")
+        else:
+            output.write_text(rendered, encoding="utf-8")
+            print(f"Built {output.name} ({len(rendered.encode('utf-8'))} bytes)")
     return 0
 
 

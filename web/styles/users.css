@@ -1,0 +1,21 @@
+.member-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.member-stats div{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--muted)}
+.member-stats b{display:block;font-size:24px;color:var(--text);margin-top:10px}
+.member-scroll{overflow:auto;max-height:48vh;margin-top:12px}
+.member-scroll td{white-space:nowrap}
+#memberRows label{display:inline-flex;gap:5px;align-items:center;margin:4px 10px 4px 0;color:var(--text)}
+#memberRows input{width:auto;margin:0;accent-color:#749cff}
+#memberRows button{margin:2px}
+#tab-users .page-head{justify-content:space-between}
+#tab-users .row input{max-width:340px}
+#userFilter{max-width:160px}
+#resetUser{width:min(400px,94vw)}
+
+:root{--bg:#101017;--panel:#1c1c27;--panel2:#171720;--line:#30303d;--line2:#3e3e50;--text:#f5f4fc;--muted:#adadbe;--accent:#bcabff;--accent2:#7055c9}
+body{background:var(--bg)}
+body>header,.sidebar{background:#15151d}
+nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-color:#534774}
+#tab-users .card{background:var(--panel)}
+.member-stats div{background:#181822}
+.app-content:has(#tab-users.active) #extensionUpgradeNotice{display:none}
+#userSearch{flex:1;min-width:120px;margin:0}

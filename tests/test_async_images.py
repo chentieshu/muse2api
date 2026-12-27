@@ -165,7 +165,7 @@ async def check(source, home):
         assert response.status_code == 202
         done = await finish(response.json()["task_id"])
         assert done["status"] == "completed"
-        assert done["data"][0]["url"].endswith("fixture.png")
+        assert "fixture.png?expires=" in done["data"][0]["url"] and "&sig=" in done["data"][0]["url"]
         assert calls[-1][3] == ["data:image/png;base64," + base64.b64encode(b"fixture reference").decode()]
         response = await client.post("/v1/images/edits", json={
             "prompt": "edit JSON reference", "async": True, "reference_image": "data:image/png;base64,eA=="})
@@ -253,7 +253,7 @@ async def check(source, home):
 
         response = await client.post("/v1/images/generations", json={"prompt": "FAIL_FIXTURE", "async": True})
         done = await finish(response.json()["task_id"])
-        assert done["status"] == "failed" and done["error"] == "fixture generation failed"
+        assert done["status"] == "failed" and done["error"] and "fixture generation failed" not in done["error"]
         assert (await client.get("/v1/images/tasks/missing")).status_code == 404
         assert (await client.get("/v1/images/tasks/" + tid,
                                  headers={"Authorization": "Bearer wrong"})).status_code == 401

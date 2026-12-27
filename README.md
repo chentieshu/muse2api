@@ -8,7 +8,36 @@
   <img src="https://img.shields.io/badge/License-MIT-orange" alt="License" />
 </p>
 
-将 **[muse.ai](https://muse.ai/)** 网页端的前沿多模态能力逆向工程封装为标准的 **OpenAI 兼容 RESTful API**。通过无头浏览器 CDP 协议穿透、热备 WebSocket 隧道复用与动态 Session 管理，原生支持文本对话（2~3 秒级流式首字响应）、文生图、图生图编辑、文生视频、首帧图生视频，并提供多账号池亲和轮转、双层全自动保活（48 小时 VM 续租 + 原生 One-Tap 30/90 天静默免密续签），以及配套 Chrome 一键导号扩展。
+**muse2api 2.0** 把创作画布、个人任务与作品、总管理后台和模型 API 放在同一个 FastAPI 服务里。浏览器打开 `/` 即可登录，无需下游站点或前端构建服务。
+
+![muse2api 创作画布](docs/studio/canvas.png)
+
+[查看图片与视频同时等待的界面](docs/studio/waiting.png) · [手机端](docs/studio/mobile.png)
+
+## 快速开始
+
+在已安装 Python 3.10+、Chromium 和 FFmpeg 的机器上，从仓库根目录运行。首次部署时，用运行服务的系统用户初始化唯一的总管理员。
+
+```bash
+python -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
+python tools/init_owner.py
+python -m uvicorn app:app --host 127.0.0.1 --port 18610
+```
+
+1. 打开 [本地工作台](http://127.0.0.1:18610/)，用刚创建的账号登录。总管理员从侧栏进入管理后台，在账号池配置可用的 Muse 账号。
+2. 普通用户自行申请，管理员在「用户管理」审批，可独立开关图片和视频权限、停用账号、强制退出或重置密码。网页账号不发 API Key。
+3. 在画布底部切换图片和视频，填写提示词，选择比例、视频时长或参考图，点击发送或按 Ctrl / ⌘ + Enter。可拖动、平移、缩放和整理卡片。点击作品可预览、下载或转视频。真实提交会消耗生成额度。
+4. 任务卡分别显示排队、生成、重连和已用时间。等待满 15 分钟后降低轮询频率。暂停只影响当前页面查询，恢复时继续使用原任务号。刷新后从服务端恢复最近 24 条记录和仍在进行的任务。服务进程重启会中断正在执行的任务。
+
+## 2.0 升级说明
+
+- 停机备份 `.env` 和整个 `data/`，包括 SQLite 数据库和日志文件。账号池、历史任务和媒体仍保留。工作台使用独立的本地账号体系，不迁移其他站点的账号。先更新依赖并运行一次 `python tools/init_owner.py`，无默认密码，公开注册无法成为总管理员。
+- `data/studio.sqlite3` 保存密码哈希、会话摘要、权限、任务归属、审计记录和签名密钥。请与媒体文件一同备份、恢复，并限制目录访问。单实例、单 Uvicorn worker 运行，勿将数据目录映射为静态站点。回退时同时恢复代码和升级前的数据备份，防止旧版公开新增作品。
+- 网页使用有效期 7 天的 HttpOnly 会话。远程访问必须启用 HTTPS，反向代理应保留原始 Host 和端口，禁用缓存。写操作需要同源请求及 `X-Studio: 1`。只有总管理员可访问 `/admin`、账号池和全站任务、媒体。普通用户通过 `/api/tasks` 和 `/api/media` 访问自己的记录。
+- 已有模型客户端继续使用 `MUSE2API_KEY` 调用 `/v1`。此密钥没有后台权限。旧匿名媒体链接失效，历史存量文件归入 API 存储。API 返回的带签名下载链接有效 1 小时，任何持有链接者均可在有效期内读取。重新查询 API 任务可获取新链接，也可凭 API Key 下载 API 媒体。网页作品始终需要有效会话。
+- 请手动更新导入工具，使用总管理员签发的一次性导入凭证。后台在线更新默认跟踪 `chentieshu/muse2api` 的 `main`，并校验目标版本的 `standalone_studio` 标记。
 
 ---
 
@@ -37,6 +66,9 @@ Upload one product photo and get talking-head sales videos, story-style ad short
 
 ---
 
+
+<details>
+<summary>1.x 版本历史，旧版登录及扩展说明仅供存档</summary>
 
 ## v1.6.20 升级事项
 
@@ -119,6 +151,8 @@ Generated images are full size again (#62): image tasks open muse.ai's image vie
 Extension 1.0.3 requires a manual reload in every browser profile. Update checks are read-only; confirm upgrades explicitly. Rebuild Docker images for FFmpeg thumbnail support.
 
 
+</details>
+
 ## 🌟 核心特性
 
 - 💬 **标准对话接口（Chat Completions、Responses & Anthropic Messages API）**
@@ -156,45 +190,24 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 - 🖥️ **现代化深色运维面板（Web Console）与实时在线热升级**
   - 内置开箱即用的 Web UI，支持实时查看服务健康度、账号池额度与状态、一键全池保活、任务进度回放、媒体库管理与在线接口调试。
   - 媒体库的视频列表仅懒加载 JPEG 缩略图，点击封面或「打开」才加载该视频，关闭预览即释放播放器。缩略图由 FFmpeg 按需生成，缓存在 `data/thumbnails/`，删除媒体时同步清理；旧视频无需重新生成。Docker 镜像已包含 FFmpeg，手动部署需安装 `ffmpeg`；缺少依赖或视频损坏时显示播放占位，不会回退为预加载原视频。
-  - **全网节点实时更新广播与一键升级**：当官方 GitHub 仓库发布新版本或修复时，所有已部署节点的管理后台顶部会自动弹出更新通知横幅，点击 **「⚡ 一键在线升级并重启」** 即可自动拉取最新代码并平滑重启（自动保留本地 `.env` 配置与账号数据）。
+  - 总管理员可检查版本并手动发起升级。
 
 ---
 
 ## 🚀 极速部署
 
-### 方式一：Docker Compose（推荐，一行命令开箱即用）
+### 方式一：Docker Compose
 
-1. **克隆代码并进入目录**：
-   ```bash
-   git clone https://github.com/czg86389-hub/muse2api.git
-   cd muse2api
-   ```
+```bash
+git clone https://github.com/chentieshu/muse2api.git
+cd muse2api
+cp .env.example .env  # 已有配置时跳过
+docker compose build
+docker compose run --rm muse2api python tools/init_owner.py  # 仅初始化时运行
+docker compose up -d
+```
 
-2. **配置环境变量（可选）**：
-   ```bash
-   cp .env.example .env
-   # 按需编辑 .env，建议修改 MUSE2API_KEY 为你自己的管理密钥
-   ```
-
-   Docker Compose 优先采用宿主环境或 `.env` 明确指定的 `MUSE2API_KEY`，请在同一处修改后重建容器。留空则在数据卷 `/app/data/muse2api.key` 自动生成并保存（默认对应宿主机 `./data/muse2api.key`，仅文件所有者可读写），在服务器本地查看。轮换自动密钥后旧密钥立即失效；请保留数据卷，不要把数据目录公开。
-
-3. **启动容器**：
-   ```bash
-   docker compose up -d
-   ```
-
-4. **访问管理面板**：
-   通过受信任的 HTTPS 地址或本机隧道打开 `/admin`，在面板粘贴密钥并保存。不要将密钥写入 URL。
-
-   在「生成与资产」打开「创作画布」，也可访问 `/admin#canvas`。选择图片或视频、填写描述和参数，再点击发送或按 Ctrl / ⌘ + Enter。提交会实际消耗生成额度。图片和视频分别保留当前页面内的草稿，点击「转视频」可将站内图片带入视频草稿。
-
-   卡片显示任务阶段和已用时间。拖动卡片可比较作品，拖动空白处或用方向键平移，右上角可缩放和整理。点击卡片可预览或播放，右下角可查看任务数据。等待超过 15 分钟后降低查询频率，服务端的排队与生成时限仍然有效。「暂停查询」只停止浏览器查询。恢复后使用原任务号，不再发起生成。
-
-   画布在当前标签页的 `sessionStorage` 中保留最多 24 个任务号及其参数和时间信息，不保存提示词、参考图、返回内容或密钥。刷新后需通过鉴权才能恢复。完整历史请到「任务记录」查看。
-
-   画布组件位于 `web/canvas/`，与下游 `lovol/src/canvas/` 使用相同的 JS 和 CSS。运行 `python tools/build_admin.py` 更新管理页。在安装 Python Playwright、Chromium 和 FFmpeg 的环境中运行 `python tools/check_canvas.py`，即可使用本地模拟数据验证长时间等待、刷新和断线恢复。
-
----
+服务默认使用 18610 端口，容器数据挂载到宿主机 `./data`。已有部署请保留原来的 Key、数据卷和服务地址。可在 .env 中设置 `MUSE2API_PUBLIC_BASE` 为实际 HTTPS 地址。留空的 API Key 会自动生成，Docker 持久化到 `/app/data/muse2api.key`，也可在管理后台查看。
 
 ### 方式二：裸机 / VPS 部署（Ubuntu / Debian）
 
@@ -210,6 +223,7 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
    python3 -m venv venv
    source venv/bin/activate
    pip install -r requirements.txt
+   python tools/init_owner.py
    ```
 
 3. **配置 systemd 服务**：
@@ -228,55 +242,21 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
        proxy_send_timeout 600s;
        proxy_buffering off;          # 保证 SSE 对话流式打字机 0 延迟吐字
        client_max_body_size 200M;    # 支持视频/音频等大参考素材上传
-       proxy_set_header Host $host;
+       proxy_set_header Host $http_host;
+       proxy_set_header X-Forwarded-Proto $scheme;
        proxy_set_header X-Real-IP $remote_addr;
        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
    }
    ```
 
-### 小内存 VPS / 前置网关部署要点（Small VPS & front-key notes）
+### 反向代理与小内存实例
 
-以下来自一台 2 vCPU / 2 GB 内存 VPS 上的实测（v1.6.12，systemd 裸机部署）。
-
-- **服务只听 `127.0.0.1`，对外套一层独立的前置 key。** 管理接口和 `/v1` 共用 `MUSE2API_KEY`，发给下游就等于交出管理权。反代校验下游的前置 key，再换成内部 key 转发；只放 `/v1/*`，生成的媒体 `/v1/media/*` 免 key，其余一律 404。Caddy 示例（两把 key 从环境变量读，文件里不写密钥）：
-  ```caddyfile
-  api.example.com {
-    @media {
-      method GET HEAD
-      path /v1/media/*
-    }
-    handle @media {
-      reverse_proxy 127.0.0.1:18610
-    }
-    @authed {
-      path /v1/*
-      header Authorization "Bearer {$MUSE_FRONT_KEY}"
-    }
-    handle @authed {
-      reverse_proxy 127.0.0.1:18610 {
-        header_up Authorization "Bearer {$MUSE2API_KEY}"
-        flush_interval -1
-        transport http {
-          read_timeout 720s
-        }
-      }
-    }
-    handle {
-      respond 404
-    }
-  }
-  ```
-  管理页走 SSH 隧道：`ssh -L 18610:127.0.0.1:18610 <服务器>`，再开 `http://127.0.0.1:18610/admin`。
-- **管理页不要用 `?key=` 打开。** 直接开 `/admin`，在页面的 API Key 输入框里粘贴即可（保存在本机浏览器）。带 `?key=` 的地址会原样写进 uvicorn 访问日志（journald / `docker logs`）、反代日志和浏览器历史。
+- 建议将服务绑定至本机，在反向代理配置 HTTPS。也可通过 `ssh -L 18610:127.0.0.1:18610 <服务器>` 隧道访问本机地址。
 - **参考图是本服务自己生成的媒体时，用 data URL 传。** 参考图 URL 只允许公网地址（防 SSRF），所以把 `http://127.0.0.1:18610/v1/media/xxx.webp` 或内网地址当 `image_url` 传给 `/v1/videos` 会被拒绝。先下载再转成 `data:image/webp;base64,...` 传；只有可信的单用户部署才考虑 `MUSE2API_REF_IMAGE_PRIVATE_FETCH=1`。
 - **`POST /v1/images/tasks` 返回 HTTP 202 是正常受理**，按下文「v1.5.2」一节轮询；`POST /v1/videos` 返回 200 和 `status: queued`，同样轮询 `GET /v1/videos/{id}`。
 - **并发要按账号数和内存定。** 没设置 `MUSE2API_CONCURRENCY` 时 `config.py` 的默认值是 8（`.env.example` 写的是 2）。每次对话或生成都要独占一个账号，所以只有一个账号时并发设多少都是串行，调大只会多占内存。2 GB 机器上服务（含 Chromium）空闲约 600 MB，对话 + 生图 + 文生视频一轮峰值约 870 MB：建议设为 `1`，加 swap，并在 systemd 里设 `OOMScoreAdjust=600`、`MemoryHigh=`（内存紧张时先回收、必要时先杀本服务，而不是 sshd 等关键进程）。
 - **锁定版本部署时设 `MUSE2API_MANAGED_DEPLOYMENT=1`**：管理页的一键升级会拒绝执行（409），升级改为人工 `git checkout <commit>`、读 diff、重启。
 - **`usage` 恒为 0**：muse.ai 网页不返回 token 数。需要计量时在网关侧按请求计数，或定期读 `POST /admin/accounts/{id}/quota` 的周额度百分比（约 8 秒，会占用生成锁，别频繁调）。
-
-> English summary: bind to 127.0.0.1 and put a reverse proxy in front that checks a separate front key and swaps it for `MUSE2API_KEY` (the admin key); open `/admin` without `?key=` (it lands in access logs) and paste the key into the page; pass self-hosted reference images as data URLs (private/loopback URLs are rejected by design); `202` from `/v1/images/tasks` means accepted, poll it; with one account, concurrency > 1 only costs memory (code default is 8 when unset); set `MUSE2API_MANAGED_DEPLOYMENT=1` for pinned deployments; `usage` is always 0, meter elsewhere.
-
----
 
 ### 方式三：Windows 裸机部署（Win10 / Win11）
 
@@ -286,11 +266,12 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 
 2. **创建虚拟环境并安装依赖**（CMD 或 PowerShell）：
    ```bat
-   git clone https://github.com/czg86389-hub/muse2api.git
+   git clone https://github.com/chentieshu/muse2api.git
    cd muse2api
    python -m venv venv
    venv\Scripts\python.exe -m pip install -r requirements.txt
    copy .env.example .env
+   venv\Scripts\python.exe tools\init_owner.py
    ```
 
 3. **用控制脚本启动（推荐）**：
@@ -298,7 +279,7 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
    双击 `deploy\windows\muse2api.bat` 打开菜单，或带参数直接执行：
 
    ```bat
-   deploy\windows\muse2api.bat start      :: 启动并在浏览器打开管理面板
+   deploy\windows\muse2api.bat start      :: 启动并在浏览器打开工作台
    deploy\windows\muse2api.bat stop       :: 停止（含本实例浏览器残留清理）
    deploy\windows\muse2api.bat restart    :: 重启
    deploy\windows\muse2api.bat status     :: 查看状态（进程、归属、健康检查）
@@ -312,7 +293,7 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
    ```
    用 `venv\Scripts\pythonw.exe` 代替 `python.exe` 可避免控制台黑框（脚本默认就是这样启动的，日志写入仓库根目录 `server.log`）。
 
-5. **访问管理面板**：`http://127.0.0.1:18610/admin`（脚本会自动带上 `?key=`）。
+5. 打开 `http://127.0.0.1:18610/` 登录工作台。
 
 **进程归属规则**（脚本防止误杀他人进程）：
 
@@ -329,32 +310,9 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 
 ## 🧩 账号导入（Chrome 扩展 / 油猴脚本）
 
-> **v1.6.6 用户请务必手动升级插件：Chrome/Edge 扩展最低 1.0.2，油猴脚本最低 1.1.2。**
-> 服务端更新不会自动替换已加载的扩展。下载本 Release 的 ZIP，覆盖原扩展目录文件，在 chrome://extensions / edge://extensions 点击“重新加载”；不同个人资料分别升级。弹窗标题旁应显示 **v1.0.2**。
-> [下载扩展 1.0.2](https://github.com/czg86389-hub/muse2api/releases/download/v1.6.6/muse2api-chrome-extension-v1.6.6.zip)。只有 hatch_sess 是导入必要项；hatch_vml 和 hatch_gw 缺失不能据此判定未登录。重新导入后再点击账号“测试”。
->
-> **Manual extension upgrade required:** extension 1.0.2+ / userscript 1.1.2+. A server update does not upgrade unpacked extensions. Replace files in the original folder and click Reload, separately for every browser profile.
+仅总管理员可在后台管理已授权的 Muse 账号。更新至本仓库随附的扩展 1.1.0 或脚本 1.2.0。旧版扩展需要在浏览器中手动替换并重新加载。请清理旧版保存的 API Key。
 
-
-### 方式 A：Chrome / Edge 扩展
-项目内置了专用 Chrome 导号扩展（目录位于 `extension/`），告别复杂的 F12 Cookie 提取：
-
-1. 打开 Chrome / Edge 浏览器，访问 `chrome://extensions`，开启右上角的 **「开发者模式」**。
-2. 点击 **「加载已解压的扩展程序」**，选择本项目中的 `extension` 目录。
-3. 在该浏览器中登录 [muse.ai](https://muse.ai/) 至聊天主界面。
-4. 点击浏览器右上角插件图标，填入你的服务地址（例如 `http://1.2.3.4:18610`）和 `MUSE2API_KEY`。
-5. 点击 **「读取并导入」**，秒级同步入库！
-
-### 方式 B：Tampermonkey 油猴脚本（跨浏览器免安装扩展）
-对于不想开启开发者模式或使用 Firefox / Safari 的用户，推荐直接使用油猴脚本一键安装：
-
-👉 **[⚡ 点击一键安装油猴脚本 (Raw UserJS)](https://raw.githubusercontent.com/czg86389-hub/muse2api/main/tools/muse2api_cookie_importer.user.js)**
-
-1. 在浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 插件。
-2. 点击上方 **「⚡ 点击一键安装油猴脚本」** 链接，Tampermonkey 将自动弹出安装窗口，点击「安装」即可（无需手动复制粘贴代码）。
-3. 打开 [muse.ai](https://muse.ai/) 网页，右下角将出现 **「⚡」** 悬浮图标，点击即可展开配置面板并一键推送入库（亦支持自动复制剪贴板兜底）。
-
----
+导入时使用后台签发的 5 分钟一次性导入凭证，仅可调用 `POST /api/import`。重新签发会替换当前登录会话中的旧凭证，退出登录后凭证失效。请仅使用可信的 HTTPS 地址或本机地址。
 
 ## 📖 API 调用示例
 
@@ -376,12 +334,12 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 
 代理密码与 Cookie 一起保存在本机 `data/accounts.json`，应保护此目录及备份。接口、日志和页面不回显密码。修改时地址与用户名不变，密码留空表示保留；改变地址或用户名时应重新输入认证密码。选择 **默认网络 / Default network** 或 **移除代理 / Remove proxy** 清除配置并恢复默认网络。
 
-管理 API 示例（需鉴权）：
+管理请求示例（仅限总管理员在同源已登录页面使用）
 
 ```http
 PATCH /admin/accounts/{account_id}
 Content-Type: application/json
-Authorization: Bearer <MUSE2API_KEY>
+X-Studio: 1
 
 {
   "proxy": {
@@ -396,7 +354,7 @@ Authorization: Bearer <MUSE2API_KEY>
 
 ```http
 POST /admin/accounts/{account_id}/proxy/test
-Authorization: Bearer <MUSE2API_KEY>
+X-Studio: 1
 ```
 
 不带请求体时测试已保存代理。要测试尚未保存的代理，发送 `Content-Type: application/json` 和 `{"proxy":{"server":"socks5://your-user:your-password@proxy.example.com:1080"}}`；`server` 同样支持完整 HTTP/SOCKS5h 链接，旧版分栏认证仍兼容。响应 `tested_saved_proxy=false` 表示测试内容不同于当前保存代理，账号保存内容不变；为 `true` 时会更新当前代理的检测记录。
@@ -411,7 +369,7 @@ Authorization: Bearer <MUSE2API_KEY>
 
 ---
 
-所有受保护接口均需在 Header 中携带：
+模型客户端调用 `/v1` 时请携带以下请求头
 ```http
 Authorization: Bearer <你的MUSE2API_KEY>
 ```
@@ -479,7 +437,7 @@ curl -X POST "http://localhost:18610/v1/images/generations" \
   "data": [
     {
       "revised_prompt": "一只穿着反重力宇航服的机械柴犬，电影级光影，8k分辨率",
-      "url": "http://localhost:18610/v1/media/img_abc123.webp",
+      "url": "http://localhost:18610/v1/media/img_abc123.webp?expires=...&sig=...",
       "kind": "image",
       "bytes": 54210
     }
@@ -561,7 +519,7 @@ curl -X POST "http://localhost:18610/v1/images/edits" \
     "status": "succeeded",
     "progress": 100,
     "result": {
-      "url": "http://localhost:18610/v1/media/vid_xyz789.mp4"
+      "url": "http://localhost:18610/v1/media/vid_xyz789.mp4?expires=...&sig=..."
     }
   }
   ```
@@ -627,7 +585,7 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 
 | 变量名 | 默认值 | 作用与说明 |
 |---|---|---|
-| `MUSE2API_KEY` | 自动生成 | 管理控制台与 API 鉴权密钥（以 `m2a_` 开头） |
+| `MUSE2API_KEY` | 自动生成 | 模型 API 鉴权密钥 |
 | `MUSE2API_HOST` | `127.0.0.1` | 监听 IP（Docker 内建议 `0.0.0.0`） |
 | `MUSE2API_PORT` | `18610` | 服务运行端口 |
 | `MUSE2API_PUBLIC_BASE` | `空` | 对外完整 URL 前缀，留空时前端自动识别访问来源 |
@@ -656,18 +614,20 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 python tests/test_ref_image_safety.py
 ```
 
-管理后台前端源码位于 `web/` 目录（零 Node 依赖），修改后台页面后请使用标准库脚本重新构建单文件 `admin.html` 并校验一致性：
+工作台与后台源码位于 `web/`。修改后请重新构建 `workspace.html`、`admin.html` 并检查两份产物。以下测试还需 httpx、Playwright、Chromium 和 FFmpeg，使用本地模拟结果。
 
 ```bash
 python3 tools/build_admin.py
 python3 tools/build_admin.py --check
+python3 tests/test_studio.py
+python3 tools/check_canvas.py
 ```
 
 ---
 
 ## 🔒 安全与隐私声明
 
-- **零数据外泄**：本软件全部数据（包括账号凭据、任务队列、媒体文件）均持久化在本地 `data/` 目录中，不依赖任何第三方遥测或外部中转服务。
+- 账号凭据、会话、任务队列及媒体文件存放于本地。真实生成会将提示词及参考素材发送到上游服务。请保护数据目录和备份。
 - **开源合规**：本项目仅供技术交流、系统自动化运维研究与自动化测试。请勿将本项目用于违反 Meta 平台服务条款或任何国家法律法规之用途。
 
 ---

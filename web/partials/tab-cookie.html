@@ -127,9 +127,9 @@
                 </div>
               </div>
               <div style="flex:3">
-                <label>API Key（填进扩展）</label>
+                <label>一次性导入凭证（5 分钟有效）</label>
                 <div class="copyline">
-                  <input type="text" id="exKey" readonly>
+                  <input type="password" id="exKey" readonly><button onclick="issueImport()">签发并复制</button>
                   <button class="ghost mini" onclick="copyExKey()">复制</button>
                 </div>
               </div>
@@ -208,8 +208,8 @@
             </div>
           </div>
           <div style="flex:4;min-width:0">
-            <label>② 运行（地址和密钥已帮你填好）</label>
-            <pre class="code" id="cmdBox"><span class="cp" onclick="copyCmd()">复制</span><span id="cmdText">正在生成命令…</span></pre>
+            <label>② 运行后输入一次性导入凭证</label>
+            <button onclick="issueImport()">签发并复制导入凭证</button><pre class="code" id="cmdBox"><span class="cp" onclick="copyCmd()">复制</span><span id="cmdText">正在生成命令…</span></pre>
           </div>
         </div>
         <div class="hint" style="margin-top:8px;margin-bottom:0">

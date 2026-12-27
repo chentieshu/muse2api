@@ -30,6 +30,9 @@ from config import Config
 from engine import MuseEngine, MuseGenerationError
 from proxy import HTTPProxyRelay, normalize_server, request_proxies
 from store import Store
+from studio_session import owner_headers
+
+HEADERS = owner_headers(app.site)
 
 
 async def request(method, path, body=None):
@@ -38,7 +41,7 @@ async def request(method, path, body=None):
     scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
              "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
              "query_string": b"", "root_path": "", "server": ("test", 80), "client": ("test", 1),
-             "headers": [(b"authorization", b"Bearer test-only"),
+             "headers": [(b"cookie", HEADERS["Cookie"].encode()), (b"x-studio", b"1"),
                          (b"content-type", b"application/json"),
                          (b"content-length", str(len(payload)).encode())]}
 
@@ -314,7 +317,9 @@ def ui_checks(engine):
         engine.page = page
         page.send("Page.addScriptToEvaluateOnNewDocument", {"source":
                   "window.__errors=[];window.addEventListener('error',e=>__errors.push(e.message));"})
-        page.send("Page.navigate", {"url": "http://127.0.0.1:18611/admin?key=test-only"})
+        name, token = HEADERS["Cookie"].split("=", 1)
+        page.send("Network.setCookie", {"name": name, "value": token, "url":"http://127.0.0.1:18611/"})
+        page.send("Page.navigate", {"url": "http://127.0.0.1:18611/admin"})
 
         def wait(expression):
             deadline = time.monotonic() + 10

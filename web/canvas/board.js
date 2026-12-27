@@ -245,7 +245,7 @@
           this.changeZoom(action === 'reset' ? 1 : this.zoom + (action === 'plus' ? .15 : -.15));
           break;
         case 'fit': this.arrange(true); break;
-        case 'pause': case 'resume': case 'open': case 'json': this.onAction(action, job); break;
+        case 'pause': case 'resume': case 'open': case 'json': case 'info': this.onAction(action, job); break;
         case 'animate':
           if (this.reading || !this.videoAllowed) return;
           this.mode('video');
@@ -340,7 +340,7 @@
           ${ready && !video && this.videoAllowed && !/^https?:/i.test(url)
             ? control('animate','video',l('转视频','To video'),true) : ''}
           ${job.prompt ? control('reuse','copy',l('复用提示词','Reuse prompt')) : ''}
-          ${job.detail ? control(job.detail,'expand',job.detail === 'json' ? l('查看任务数据','Task JSON') : l('打开对话','Open thread')) : ''}
+          ${job.detail ? control(job.detail,'expand',l('查看任务详情','Task details')) : ''}
         </div>`;
       node.querySelector('.mc-caption').textContent = job.prompt || job.id;
       node.querySelector('.mc-caption').title = job.prompt || job.id;

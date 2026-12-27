@@ -39,12 +39,21 @@ class VersionReportingTests(unittest.TestCase):
             with self.assertRaises(app.HTTPException) as cm:app._upgrade_from_github_sync()
         self.assertEqual(cm.exception.status_code,409);get.assert_not_called()
 
+    def test_legacy_update_cannot_replace_studio(self):
+        with patch.object(app, 'MANAGED_DEPLOYMENT', False), patch.object(
+            app, '_check_update_sync', return_value={'remote_commit': 'a'*40}
+        ), patch.object(app, '_ensure_git_repo') as init:
+            with self.assertRaises(app.HTTPException) as cm:
+                app._upgrade_from_github_sync()
+            self.assertEqual(cm.exception.status_code, 409)
+            init.assert_not_called()
+
     def test_failed_upgrade_does_not_record_remote_as_installed(self):
         target='a'*40
         marker=Path(HOME.name)/'failed-installed-sha'
         broken=SimpleNamespace(check_returncode=lambda:(_ for _ in ()).throw(RuntimeError('git failed')))
         app.store.tasks={}
-        with patch.object(app,'MANAGED_DEPLOYMENT',False),patch.object(app,'_check_update_sync',return_value={'remote_commit':target}), \
+        with patch.object(app,'MANAGED_DEPLOYMENT',False),patch.object(app,'_check_update_sync',return_value={'remote_commit':target, 'has_workspace':True}), \
              patch.object(app,'_ensure_git_repo'),patch.object(app,'_git',return_value=broken), \
              patch.object(app,'_installed_sha_file',return_value=str(marker)),patch('requests.get',return_value=SimpleNamespace(status_code=503)):
             with self.assertRaises(app.HTTPException) as cm:app._upgrade_from_github_sync()
@@ -69,7 +78,7 @@ class VersionReportingTests(unittest.TestCase):
             result=app._check_update_sync(force=True)
         self.assertEqual(result['remote_version'],'1.6.19')
         self.assertTrue(any(u.startswith('https://gh-proxy.test/https://raw.githubusercontent.com/') for u,_ in seen),seen)
-        self.assertTrue(any(u=='https://api.github.com/repos/czg86389-hub/muse2api/commits' for u,_ in seen),seen)
+        self.assertTrue(any(u=='https://api.github.com/repos/chentieshu/muse2api/commits' for u,_ in seen),seen)
         self.assertTrue(all(kw.get('proxies')=={'http':'http://127.0.0.1:7890','https':'http://127.0.0.1:7890'} for _,kw in seen))
 
         # When GITHUB_TOKEN is set without allow-token opt-in, public mirror prefix must be skipped

@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
   assert page
   page.send('Page.enable');page.send('Runtime.enable')
   page.send('Page.addScriptToEvaluateOnNewDocument',{'source':"localStorage.setItem('muse2api_lang',localStorage.getItem('muse2api_lang')||'zh');window.__confirms=[];window.confirm=(m)=>{window.__confirms.push(m);return false};window.__errors=[];window.addEventListener('error',e=>__errors.push(e.message));"})
-  page.send('Page.navigate',{'url':f'http://127.0.0.1:{server.server_port}/?key=fixture-only'})
+  page.send('Page.navigate',{'url':f'http://127.0.0.1:{server.server_port}/'})
   def wait(expr):
    end=time.monotonic()+15
    while time.monotonic()<end:
