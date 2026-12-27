@@ -226,10 +226,14 @@ class CanvasFrames {
     else if (item.type==='draft') parts.push(b('edit-draft','edit','编辑草稿',true));
     else {
       if (ready && job.kind==='image') {
+        if (composer.allowed.image) parts.push(b('revise','edit','修改图片',true));
         if (canWrite) parts.push(b('reference','target','用作参考',true));
         if (composer.allowed.video) parts.push(b('animate','video','转视频',true));
       }
-      if (ready && job.kind==='video' && canWrite) parts.push(b('preview','camera','播放与取帧',true));
+      if (ready && job.kind==='video' && canWrite) {
+        parts.push(b('preview','camera','播放与取帧',true));
+        if (composer.allowed.video) parts.push(b('revise-video','edit','修改视频',true));
+      }
       if (job.prompt && composer.allowed[job.kind])
         parts.push(job.phase==='failed'?b('reuse','edit','重新编辑',true):b('reuse','copy','复用提示词'));
       if (ready) {

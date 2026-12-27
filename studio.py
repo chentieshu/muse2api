@@ -105,6 +105,11 @@ class Creation(BaseModel):
     duration: int = Field(default=5, ge=4, le=30)
     reference_image: str | None = Field(default=None, max_length=6666700,
                                         pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$")
+    # Owned canvas result, resolved on the server so a finished video need not
+    # be re-uploaded from the browser. This is the source for a Muse edit.
+    reference_media: str | None = Field(default=None, pattern=r"^/api/media/[A-Za-z0-9_.-]+$")
+    edit: bool = False
+    video_mode: str | None = Field(default=None, pattern=r"^(edit|extend)$")
 
 
 class Studio:

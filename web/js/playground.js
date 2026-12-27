@@ -169,7 +169,10 @@ async function mountBoard(board, user, api, showDetails, onChange) {
 
   async function submit(job,reference) {
     const body = {prompt:job.prompt,size:job.size,reference_image:reference,
-      ...(job.kind === 'video' ? {duration:job.duration} : {})};
+      ...(job.reference_media ? {reference_media:job.reference_media} : {}),
+      ...(job.edit ? {edit:true} : {}),
+      ...(job.kind === 'video' ? {duration:job.duration} : {}),
+      ...(job.video_mode ? {video_mode:job.video_mode} : {})};
     try {
       const r = await api('/api/tasks/'+job.kind,{
         method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(90000),
@@ -198,7 +201,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     if (!user[data.kind]) { board.warn('生成权限已关闭'); return false; }
     const {reference_image,...options} = data;
     const id = CanvasUI.uid();
-    const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',hasReference:!!reference_image};
+    const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',
+      hasReference:!!reference_image || !!options.reference_media};
     if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=32) {
       board.warn('进行中的任务已满，请等部分完成后再提交。'); return false;
     }

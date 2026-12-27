@@ -54,7 +54,7 @@ from pydantic import model_validator, BaseModel, Field, SecretStr, field_validat
 
 from config import API_KEY_FROM_ENV, CFG, effective_concurrency, safe_concurrency_cap
 import studio
-from engine import (ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
+from engine import (_sniff_mime, ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
                     MAX_REFERENCE_IMAGES, MAX_REFERENCE_TOTAL_BYTES,
                     REFERENCE_MIME_EXT, MuseAttachmentRejectedError, MuseAuthError,
                     MuseEngine, MuseGenerationError,
@@ -3990,10 +3990,64 @@ async def admin_repo_push(payload: dict = Body(default={}), _=Depends(site.owner
     return await asyncio.to_thread(_do_push)
 
 
+def _owned_media_data_url(owner_id: str, media_path: str) -> tuple[str, str]:
+    """Load a studio result the signed-in user owns and return (data URL, kind)."""
+    name = media_path.rsplit("/", 1)[-1]
+    if not studio.valid_name(name):
+        raise HTTPException(400, "参考作品无效")
+    with site.db() as db:
+        row = db.execute("SELECT uid FROM assets WHERE name=?", (name,)).fetchone()
+    user = None
+    if row is None or (row["uid"] != owner_id):
+        # The owner may revise any stored result; other users may only revise their own.
+        with site.db() as db:
+            user = db.execute("SELECT role FROM users WHERE id=?", (owner_id,)).fetchone()
+        if not row or not user or user["role"] != "owner":
+            raise HTTPException(404, "未找到可修改的作品")
+    path = site.media / name
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404, "未找到可修改的作品")
+    data = path.read_bytes()
+    mime = _sniff_mime(data) or ""
+    kind = "video" if mime.startswith("video/") else "image" if mime.startswith("image/") else ""
+    if kind not in ("image", "video"):
+        raise HTTPException(400, "只能修改图片或视频作品")
+    if len(data) > MAX_REFERENCE_IMAGE_BYTES:
+        raise HTTPException(400, "作品超过参考素材大小限制")
+    return f"data:{mime};base64,{base64.b64encode(data).decode()}", kind
+
+
 async def _submit_web(kind, req, owner_id, key):
+    media = None
+    media_kind = None
+    if req.reference_media:
+        media, media_kind = await asyncio.to_thread(_owned_media_data_url, owner_id, req.reference_media)
     if kind == "video":
-        return await _queue_video(VideoRequest(**req.model_dump()), owner_id)
-    image = ImageRequest(prompt=req.prompt, size=req.size, timeout=600, reference_image=req.reference_image)
+        payload = {"prompt": req.prompt, "size": req.size, "duration": req.duration,
+                   "video_mode": req.video_mode}
+        if media and media_kind == "video":
+            if req.video_mode not in ("edit", "extend"):
+                raise HTTPException(400, "修改视频需要指定编辑或续拍")
+            payload["videos"] = [media]
+        elif media and media_kind == "image":
+            payload["reference_image"] = media
+        elif req.reference_image:
+            payload["reference_image"] = req.reference_image
+        return await _queue_video(VideoRequest(**payload), owner_id)
+    reference = req.reference_image
+    prompt = req.prompt
+    if media:
+        if media_kind != "image":
+            raise HTTPException(400, "修改图片需要一张图片作品")
+        reference = media
+    if req.edit:
+        if not reference:
+            raise HTTPException(400, "修改图片需要原来的图片")
+        # Muse Image 2 edits by receiving the previous image again. The API keeps
+        # no thread history, so the stored result is the source of the next edit.
+        prompt = ("请编辑 @Image1：只按下面的要求修改这张图，没有提到的内容保持原样。"
+                  + prompt)
+    image = ImageRequest(prompt=prompt, size=req.size, timeout=600, reference_image=reference)
     return await asyncio.to_thread(_submit_image_web, image, key, owner_id)
 
 
