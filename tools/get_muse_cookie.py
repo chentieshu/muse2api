@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""muse2api Cookie 助手 —— 一键把 muse.ai 的登录 cookie 导入账号池。
+"""lvovl Cookie 助手 —— 一键把 muse.ai 的登录 cookie 导入账号池。
 
 为什么需要这个脚本？
     muse.ai 的关键会话 cookie（hatch_sess / hatch_vml）带 httpOnly 标记，
@@ -11,7 +11,7 @@
 它是怎么工作的？
     1. 用一个独立的临时配置目录启动一个 Chrome 窗口（不影响你日常用的浏览器）
     2. 你在那个窗口里登录 muse.ai
-    3. 脚本轮询读取 cookie，一拿到就自动上传到 muse2api
+    3. 脚本轮询读取 cookie，一拿到就自动上传到 lvovl
     4. 关掉窗口，完事
 
 用法：
@@ -316,9 +316,9 @@ def fmt_ts(ts: int) -> str:
 def main() -> int:
     init_console()
     ap = argparse.ArgumentParser(
-        description="把 muse.ai 的登录 cookie 一键导入 muse2api 账号池")
+        description="把 muse.ai 的登录 cookie 一键导入 lvovl 账号池")
     ap.add_argument("--base", default=os.environ.get("MUSE2API_BASE", ""),
-                    help="muse2api 地址，如 https://studio.example.com")
+                    help="lvovl 地址，如 https://studio.example.com")
     ap.add_argument("--label", default="", help="账号标签，如 acc-01")
     ap.add_argument("--timeout", type=int, default=300,
                     help="等待登录的最长秒数，默认 300")
@@ -330,7 +330,7 @@ def main() -> int:
     args = ap.parse_args()
 
     say("=" * 66)
-    say("  muse2api Cookie 助手")
+    say("  lvovl Cookie 助手")
     say("=" * 66)
     say()
 
@@ -428,7 +428,7 @@ def main() -> int:
                 f"{fmt_ts(c.get('expires', -1))}")
         say()
 
-        say("正在上传到 muse2api…")
+        say("正在上传到 lvovl…")
         try:
             import getpass
             token = getpass.getpass("请从管理后台签发一次性导入凭证: ").strip()

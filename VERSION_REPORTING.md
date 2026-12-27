@@ -1,4 +1,4 @@
-# Installed version and explicit updates
+# lvovl installed version and updates
 
 Version checks report installed `version.json` and local commit separately from the configured remote. They never download code, trigger a restart, mark an unverified install as current, or silently replace the local SHA with remote HEAD. Failed checks return an unknown state.
 

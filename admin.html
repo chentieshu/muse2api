@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>muse2api · 工作台管理</title>
+<meta name="application-name" content="lvovl">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+CiAgPHJlY3Qgd2lkdGg9IjM2IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiNiY2FhZmYiLz4KICA8ZyBmaWxsPSIjMjAxOTM0Ij4KICAgIDxjaXJjbGUgY3g9IjE4IiBjeT0iMTEuNSIgcj0iMy42Ii8+CiAgICA8cGF0aCBkPSJNNS41IDExaDZMMTggMjNsNi41LTEyaDZsLTkgMTZhNCA0IDAgMCAxLTcgMHoiLz4KICA8L2c+Cjwvc3ZnPgo=">
+<title>lvovl · 工作台管理</title>
 <style>
   :root{
     color-scheme:dark;
@@ -38,8 +40,7 @@
     box-shadow:0 4px 20px rgba(0,0,0,.22);
   }
   .hwrap{width:100%;max-width:none;margin:0;padding:12px clamp(12px,1.4vw,24px);display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-  .logo{min-width:0;max-width:100%;flex-wrap:wrap;display:flex;align-items:center;gap:10px;font-weight:650;font-size:17px;letter-spacing:.2px}
-  .logo .dot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--purple));box-shadow:0 0 14px rgba(79,140,255,.85)}
+  .logo{min-width:0;max-width:100%;flex-wrap:wrap;display:flex;align-items:center;gap:10px;font-weight:720;font-size:21px;letter-spacing:-.5px}
   .logo small{color:var(--muted);font-weight:400;font-size:12px;margin-left:2px}
   .pills{min-width:0;max-width:100%;display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
   .pill{
@@ -655,7 +656,7 @@ nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-c
 <header>
   <div class="hwrap">
     <div class="logo">
-      <span class="dot"></span>muse2api <small>工作台管理</small>
+      <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+CiAgPHJlY3Qgd2lkdGg9IjM2IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiNiY2FhZmYiLz4KICA8ZyBmaWxsPSIjMjAxOTM0Ij4KICAgIDxjaXJjbGUgY3g9IjE4IiBjeT0iMTEuNSIgcj0iMy42Ii8+CiAgICA8cGF0aCBkPSJNNS41IDExaDZMMTggMjNsNi41LTEyaDZsLTkgMTZhNCA0IDAgMCAxLTcgMHoiLz4KICA8L2c+Cjwvc3ZnPgo=" width="26" height="26" alt="">lvovl <small>工作台管理</small>
       <a href="https://github.com/chentieshu/muse2api" target="_blank" id="repoHomeLink" class="pill" style="margin-left:10px;text-decoration:none;color:var(--text);border-color:var(--line2);cursor:pointer" title="打开 GitHub 开源仓库 (https://github.com/chentieshu/muse2api)">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" style="vertical-align:-2px"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
         <b>GitHub 仓库</b>
@@ -726,7 +727,7 @@ nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-c
     <div style="display:flex;gap:12px;align-items:flex-start;flex:1;min-width:260px">
       <span class="ic">🔔</span>
       <div>
-        <b style="color:#60a5fa">检测到 muse2api 官方仓库发布了新版本更新！</b>
+        <b style="color:#60a5fa">lvovl 有新版本可用</b>
         <span id="updBannerVer" class="badge info" style="margin-left:8px">新版本</span><br>
         <span id="updBannerMsg" style="color:var(--muted);font-size:13px">官方仓库已有新功能或性能优化提交，点击右侧按钮即可一键在线升级（自动保留本地 .env 密钥与账号池数据）。</span>
       </div>
@@ -913,10 +914,10 @@ nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-c
           <div class="step-main">
             <b>下载并解压扩展</b>
             <div class="hint" style="margin:4px 0 10px" data-i18n="ext-unzip-hint">
-              解压到一个你不会删掉的目录，比如 <code>D:\muse2api-extension</code>。
+              解压到一个你不会删掉的目录，比如 <code>D:\lvovl-extension</code>。
             </div>
             <div class="step-btns">
-              <a class="btnlike" href="/admin/extension" download>⬇ 下载 muse2api-extension.zip</a>
+              <a class="btnlike" href="/admin/extension" download>⬇ 下载 lvovl-extension.zip</a>
               <button class="ghost" onclick="loadExtFiles()">查看包含哪些文件</button>
             </div>
             <div class="hint" id="extFiles" style="margin:8px 0 0"></div>
@@ -930,12 +931,12 @@ nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-c
                   <rect x="10.7" y="14.7" width="3.2" height="3.6" rx="1" fill="#e2e8f0"/>
                   <rect x="11.6" y="15.8" width="1.4" height="1.4" rx=".4" fill="#1d4ed8"/>
                 </svg>
-                <span>muse2api-extension.zip</span>
+                <span>lvovl-extension.zip</span>
               </div>
               <span class="viz-arrow">→</span>
               <div class="viz-folder">
                 <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>
-                <span>muse2api-extension</span>
+                <span>lvovl-extension</span>
               </div>
             </div>
           </div>
@@ -1007,7 +1008,7 @@ nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-c
                 <span class="viz-ext-ic">🧩</span>
               </div>
               <div class="viz-popup">
-                <div class="viz-popup-hd"><span class="viz-ok-dot"></span>muse2api</div>
+                <div class="viz-popup-hd"><span class="viz-ok-dot"></span>lvovl</div>
                 <div class="viz-popup-btn">Read &amp; Import</div>
               </div>
             </div>
@@ -1514,7 +1515,7 @@ t = requests.post(<span class="s">"BASE/v1/videos"</span>, json={<span class="s"
 </main>
 
 <footer style="max-width:1280px;margin:18px auto 32px;padding:12px 24px;text-align:center;color:var(--muted);font-size:12px;border-top:1px solid var(--line)">
-  <span>开源仓库：<a href="https://github.com/chentieshu/muse2api" target="_blank" style="color:var(--acc);text-decoration:none">GitHub · muse2api</a></span>
+  <span>开源仓库：<a href="https://github.com/chentieshu/muse2api" target="_blank" style="color:var(--acc);text-decoration:none">GitHub · lvovl</a></span>
 </footer>
   </div>
 </div>
@@ -1638,7 +1639,8 @@ const I18N_EN = {
   "Muse 会话：未通过": "Muse session: failed",
   "Muse 会话：未确认": "Muse session: unconfirmed",
   "账号或任务正在使用中，请稍后重试 (HTTP 409)": "The account or task is busy; retry later (HTTP 409)",
-  "muse2api · 账号池控制台": "muse2api · Account Pool Console",
+  "lvovl · 工作台管理": "lvovl · Studio Admin",
+  "工作台管理": "Studio Admin",
   "Muse 网页额度 · 反代 API": "Muse web quota · Reverse-proxy API",
   "打开 GitHub 开源仓库 (https://github.com/chentieshu/muse2api)": "Open the GitHub repository (https://github.com/chentieshu/muse2api)",
   "GitHub 仓库": "GitHub repo",
@@ -1650,7 +1652,7 @@ const I18N_EN = {
   "自动刷新": "Auto refresh",
   "粘贴 API Key": "Paste API Key",
   "保存": "Save",
-  "检测到 muse2api 官方仓库发布了新版本更新！": "A new muse2api version has been released in the official repository!",
+  "lvovl 有新版本可用": "A new version of lvovl is available",
   "新版本": "New version",
   "官方仓库已有新功能或性能优化提交，点击右侧按钮即可一键在线升级（自动保留本地 .env 密钥与账号池数据）。": "The official repository has new features or performance improvements. Click the button on the right to upgrade online in one step (your local .env keys and Account Pool data are kept).",
   "⚡ 一键在线升级并重启": "⚡ Upgrade online and restart",
@@ -1739,7 +1741,7 @@ const I18N_EN = {
   "方式一：浏览器扩展": "Option 1: Browser extension",
   "推荐 · 零命令行 · 全平台": "Recommended · No command line · All platforms",
   "下载并解压扩展": "Download and unzip the extension",
-  "⬇ 下载 muse2api-extension.zip": "⬇ Download muse2api-extension.zip",
+  "⬇ 下载 lvovl-extension.zip": "⬇ Download lvovl-extension.zip",
   "查看包含哪些文件": "Show included files",
   "在浏览器里加载扩展": "Load the extension in your browser",
   "以 Chrome 为例（Edge / Brave / 360 极速 等 Chromium 内核浏览器步骤类似）：": "Using Chrome as an example (Edge / Brave / 360 and other Chromium-based browsers are similar):",
@@ -2045,7 +2047,7 @@ const I18N_EN_HTML = {
   "add-account-hint": "\n        Copy the <b>muse.ai</b> cookie string from your browser and paste it here. Required cookies:\n        <code>hatch_sess</code>. <code>hatch_vml</code> is an optional workspace token and does not block import.\n        For batch import, put one account per line in the format <code>label | cookie string</code> (label is optional).\n      ",
   "keepalive-hint": "The system runs <b>a dual-layer silent keep-alive every 15 minutes (48h VM lease + One-Tap 30d/90d auto session renewal)</b> and <b>fair multi-account rotation (LRU)</b>. \"Test\" actually opens muse.ai to verify the session.",
   "ext-why-hint": "\n        A small browser extension syncs <b>the muse.ai login you already have on your own computer</b>.\n        No Python, no terminal, no commands.<br>\n        <b>Why an extension is required</b>: muse.ai's login session cookie is marked\n        <code>httpOnly</code>, so page scripts (typing <code>document.cookie</code> in F12,\n        bookmarklets) can't read them. Only a browser extension's <code>cookies</code> API can.\n      ",
-  "ext-unzip-hint": "\n            Unzip it to a folder you won't delete, e.g. <code>D:\\muse2api-extension</code>.\n          ",
+  "ext-unzip-hint": "\n            Unzip it to a folder you won't delete, e.g. <code>D:\\lvovl-extension</code>.\n          ",
   "ext-load-steps": "\n            <li>Type <code>chrome://extensions</code> in the address bar and press Enter</li>\n            <li>Turn on the <b>Developer mode</b> switch at the top right</li>\n            <li>Click <b>Load unpacked</b> at the top left</li>\n            <li>Select the <b>folder</b> you unzipped in step 1 (not a single file inside it)</li>\n          ",
   "ext-login-hint": "\n            First open <code>https://muse.ai/</code> in your own browser and log in\n            (until you can see the chat screen), then click the extension icon in the toolbar,\n            fill in the two values below, and click \"Read and import\".\n          ",
   "manual-copy-hint": "\n        If you don't want to install the extension, you can copy the cookie string by hand. The key is to use\n        <b>the request headers in the \"Network\" panel</b>, not the Console: the request header's\n        <code>cookie:</code> line <b>includes the httpOnly cookies</b>, which the Console can't read.\n      ",

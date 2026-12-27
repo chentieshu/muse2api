@@ -1,5 +1,5 @@
 [Unit]
-Description=muse2api - Muse(muse.ai) web quota reverse proxy
+Description=lvovl studio and Muse API
 After=network-online.target
 Wants=network-online.target
 

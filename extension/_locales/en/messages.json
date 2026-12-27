@@ -1,10 +1,10 @@
 {
   "extName": {
-    "message": "Muse2API Cookie Import",
+    "message": "lvovl Cookie Import",
     "description": "Extension name"
   },
   "extDesc": {
-    "message": "Import your muse.ai login cookies into your muse2api service in one click. No Python or terminal needed.",
+    "message": "Import your muse.ai login cookies into your lvovl service in one click. No Python or terminal needed.",
     "description": "Extension description"
   }
 }

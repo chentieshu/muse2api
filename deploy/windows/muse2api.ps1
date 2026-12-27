@@ -1,6 +1,6 @@
 #requires -Version 5.1
 <#
-  muse2api Windows control script (start / stop / restart / status)
+  lvovl Windows control script (start / stop / restart / status)
 
   ASCII-only on purpose: no chcp call, no non-ASCII bytes, so the script behaves
   the same on every Windows console codepage. User-facing text lives in README.md.
@@ -9,7 +9,7 @@
 
     On Windows a venv's python.exe/pythonw.exe is a launcher: it spawns the base
     interpreter, and that child is the process actually listening on the port.
-    So "this repository" means: the listener's command line is a muse2api uvicorn
+    So "this repository" means: the listener's command line is a lvovl uvicorn
     server on this port, AND either the listener or one of its ancestors is an
     interpreter located in <repo>\venv\Scripts.
 
@@ -22,9 +22,9 @@ param(
     [ValidateSet('menu', 'start', 'stop', 'restart', 'status', 'open', 'log')]
     [string]$Action = 'menu',
 
-    # Allow stopping a muse2api server on this port that this script did not
+    # Allow stopping a lvovl server on this port that this script did not
     # start (for example one launched by hand). Still requires the command line
-    # to be a muse2api uvicorn server; unrelated programs are never killed.
+    # to be a lvovl uvicorn server; unrelated programs are never killed.
     [switch]$Force
 )
 
@@ -108,7 +108,7 @@ function Test-InterpreterInThisVenv {
 }
 
 function Test-IsMuse2apiServer {
-    <# Command line looks like a muse2api uvicorn server bound to this port. #>
+    <# Command line looks like a lvovl uvicorn server bound to this port. #>
     param($Proc)
     if (-not $Proc -or -not $Proc.CommandLine) { return $false }
     if ($Proc.CommandLine.IndexOf('uvicorn', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
@@ -227,7 +227,7 @@ function Show-Status {
         return
     }
     if (Test-IsMuse2apiServer -Proc $owner) {
-        Write-Host ("  State    : a muse2api server on port {0} that this script did not start" -f $Port)
+        Write-Host ("  State    : a lvovl server on port {0} that this script did not start" -f $Port)
         Write-Host ("  Process  : {0}" -f (Format-Owner $owner))
         Write-Host  "             stop it with:  muse2api.bat stop -Force"
         return
@@ -261,7 +261,7 @@ function Start-Service {
     $interpreter = $PywExe
     if (-not (Test-Path -LiteralPath $interpreter)) { $interpreter = $PyExe }
 
-    Write-Host ("Starting muse2api on port {0} ..." -f $Port)
+    Write-Host ("Starting lvovl on port {0} ..." -f $Port)
     $inner = '""{0}" -m uvicorn app:app --host {1} --port {2} >> "{3}" 2>&1"' -f `
              $interpreter, $ListenIp, $Port, $LogFile
     Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') `
@@ -310,7 +310,7 @@ function Stop-Service {
             return 2
         }
         if (-not $Force) {
-            Write-Host ("  [!] Port {0} runs a muse2api server that this script did not start:" -f $Port)
+            Write-Host ("  [!] Port {0} runs a lvovl server that this script did not start:" -f $Port)
             Write-Host ("        {0}" -f (Format-Owner $owner))
             Write-Host  "      Nothing was stopped. Re-run with -Force if you really want to stop it."
             return 2
@@ -329,7 +329,7 @@ function Stop-Service {
         $target = $top
     }
 
-    Write-Host ("Stopping muse2api (PID {0}) ..." -f $target.ProcessId)
+    Write-Host ("Stopping lvovl (PID {0}) ..." -f $target.ProcessId)
     try {
         & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /F /T /PID $target.ProcessId 2>&1 | Out-Null
     } catch {
@@ -396,7 +396,7 @@ $menuRc = 0
 while ($true) {
     Clear-Host
     Write-Host "=================================================="
-    Write-Host "                muse2api console"
+    Write-Host "                lvovl console"
     Write-Host "=================================================="
     Write-Host ("  Repo   : {0}" -f $Root)
     Write-Host ("  Port   : {0}   CDP: {1}" -f $Port, $CdpPort)

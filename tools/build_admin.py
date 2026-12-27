@@ -6,6 +6,9 @@ Supported directives in both entry files (on their own lines):
   <!-- @style relative/path.css -->      Inline CSS (adjacent directives merge into one <style>)
   <!-- @script relative/path.js -->      Inline JS  (adjacent directives merge into one <script>)
 
+{{brand_icon}} embeds the same SVG as the tab icon and the product mark.
+{{print0}} through {{print2}} embed the three locally illustrated starter frames.
+
 Usage:
   python3 tools/build_admin.py           # Build both pages
   python3 tools/build_admin.py --check   # Exit non-zero if either page is out of date
@@ -13,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import re
 import sys
 from pathlib import Path
@@ -64,7 +68,14 @@ def build_html(entry=ENTRY) -> str:
         out.append("\n\n".join(parts))
         out.append(f"</{tag}>")
 
-    return "\n".join(out) + "\n"
+    icon = base64.b64encode((WEB_DIR / "lvovl.svg").read_bytes()).decode("ascii")
+    page = "\n".join(out).replace("{{brand_icon}}", "data:image/svg+xml;base64," + icon) + "\n"
+    if entry.name == "workspace.html":
+        for i in range(3):
+            image = WEB_DIR / "canvas" / "prints" / f"print{i}.webp"
+            encoded = base64.b64encode(image.read_bytes()).decode("ascii")
+            page = page.replace("{{print" + str(i) + "}}", "data:image/webp;base64," + encoded)
+    return page
 
 
 def main() -> int:
