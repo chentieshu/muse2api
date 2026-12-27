@@ -79,6 +79,8 @@ class Config:
     extra_path: str = field(default_factory=lambda: _env("MUSE2API_EXTRA_PATH", "/snap/bin"))
     site_url: str = field(default_factory=lambda: _env("MUSE2API_SITE", "https://muse.ai/"))
     login_wait: int = field(default_factory=lambda: int(_env("MUSE2API_LOGIN_WAIT", "60")))
+    cookie_refresh_timeout: int = field(
+        default_factory=lambda: int(_env("MUSE2API_COOKIE_REFRESH_TIMEOUT", "180")))
 
     # 浏览器 profile 根目录。
     # 踩过的坑：snap 版 chromium 受 AppArmor 约束，只能读写 $HOME 下的路径。

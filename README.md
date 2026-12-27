@@ -320,6 +320,19 @@ docker compose up -d
 
 导入时使用后台签发的 5 分钟一次性导入凭证，仅可调用 `POST /api/import`。重新签发会替换当前登录会话中的旧凭证，退出登录后凭证失效。请仅使用可信的 HTTPS 地址或本机地址。
 
+### 管理台邮箱刷新 Cookie
+
+在管理页 **获取 Cookie** 中填写 Muse 邮箱和验证码地址（例如 `https://xingxuan.si/a/<email>` 或对应的 JSON 接口），点击 **刷新 Cookie**。服务会用现有 Chromium/CDP 打开 muse.ai，请求邮箱验证码，从你提供的地址读取**新于登录前快照**的验证码，登录成功后把 Cookie 写回账号池。
+
+- 若已有账号的标签或 `email` 字段与该邮箱相同（忽略大小写），原地更新该账号 Cookie。
+- 否则新增一个以该邮箱为标签的账号。
+- 原来的扩展、手动复制和粘贴导入保持不变。
+- 登录代理可选：请求里填写代理，或使用匹配账号已保存的代理，或设置 `MUSE2API_LOGIN_PROXY`。都未配置时直连。代理失败不会改直连。
+- 若 Muse 要求人脸、身份核验、注册资料或其它自动化无法完成的步骤，接口返回错误，不会尝试绕过。
+- 部署时同步更新 `cookie_refresh.py` 与重新生成的 `admin.html`，然后重启服务。无需安装 Node。
+
+管理 API：`POST /admin/accounts/cookie-refresh`，JSON 字段 `email`、`verification_url`，可选 `proxy`。该接口与其它账号池管理接口一样，仅总管理员登录会话可用，并需要同源请求头 `X-Studio: 1`。
+
 ## 📖 API 调用示例
 
 ### 账号独立代理 / Per-account proxy
@@ -597,6 +610,8 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 | `MUSE2API_PUBLIC_BASE` | `空` | 对外 URL 前缀，同时用于识别反向代理后的工作台来源。留空时按请求 Host 校验 |
 | `MUSE2API_CHROMIUM` | `chromium` | 浏览器可执行程序完整路径 |
 | `MUSE2API_CDP_PORT` | `19210` | 内部 CDP 调试通信端口 |
+| `MUSE2API_LOGIN_PROXY` | `空` | 邮箱刷新 Cookie 时的可选登录代理。留空则直连；匹配账号已保存代理时优先使用该账号代理。代理失败不会改直连 |
+| `MUSE2API_COOKIE_REFRESH_TIMEOUT` | `180` | 邮箱登录并等待新验证码的最长秒数 |
 | `MUSE2API_CONCURRENCY` | `2` | 最大并发生成任务数（支持随服务器资源自由调高，默认 2） |
 | `MUSE2API_IMAGE_TIMEOUT` | `240` | 生图超时上限（秒） |
 | `MUSE2API_VIDEO_TIMEOUT` | `600` | 生视频超时上限（秒） |
