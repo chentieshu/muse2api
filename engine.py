@@ -431,6 +431,7 @@ class MuseEngine:
         self._download_dirs: set[str] = set()
         self.proxy_resolver = None
         self._last_http_renew: dict[str, float] = {}
+        self._renew_lock = threading.Lock()
         self._log = None
         os.makedirs(cfg.profile_dir, exist_ok=True)
 
@@ -1224,8 +1225,14 @@ class MuseEngine:
         if last_map is None:
             last_map = {}
             self._last_http_renew = last_map
+        renew_lock = getattr(self, "_renew_lock", None)
+        if renew_lock is None:
+            renew_lock = threading.Lock()
+            self._renew_lock = renew_lock
         now_ts = time.time()
-        if not account_id or (now_ts - last_map.get(account_id, 0) > 600):
+        with renew_lock:
+            last_renew = last_map.get(account_id, 0) if account_id else 0
+        if not account_id or (now_ts - last_renew > 600):
             try:
                 renewed = self.renew_session_http(cookies, expires, wake_vm=True,
                                                   **({"proxy": proxy} if proxy else {}))
@@ -1234,7 +1241,8 @@ class MuseEngine:
                 if renewed.get("cookies_exp"):
                     expires = renewed["cookies_exp"]
                 if account_id:
-                    last_map[account_id] = now_ts
+                    with renew_lock:
+                        last_map[account_id] = now_ts
             except (MuseAuthError, MuseProxyError):
                 raise
             except MuseSessionUnavailable as e:
@@ -1244,7 +1252,8 @@ class MuseEngine:
                     if e.rotated:
                         self._report_rotated_cookies(account_id, cookies, expires)
                 if account_id:
-                    last_map[account_id] = now_ts
+                    with renew_lock:
+                        last_map[account_id] = now_ts
                 log.warning("预续签 /api/session 未分配工作区（继续用%s cookie 加载页面）: %s",
                             "轮换后的新" if e.rotated else "现有", e)
             except Exception as e:

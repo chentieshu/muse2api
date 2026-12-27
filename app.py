@@ -52,7 +52,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                Response, StreamingResponse)
 from pydantic import model_validator, BaseModel, Field, SecretStr, field_validator
 
-from config import API_KEY_FROM_ENV, CFG
+from config import API_KEY_FROM_ENV, CFG, effective_concurrency, safe_concurrency_cap
 import studio
 from engine import (ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
                     MAX_REFERENCE_IMAGES, MAX_REFERENCE_TOTAL_BYTES,
@@ -92,6 +92,7 @@ VIDEO_HEDGE = os.environ.get("MUSE2API_VIDEO_HEDGE", "1") != "0"
 VIDEO_HEDGE_WINDOW = max(0.0, float(os.environ.get("MUSE2API_VIDEO_HEDGE_WINDOW", "1200")))
 VIDEO_HEDGE_LEASE_TIMEOUT = max(0.1, float(os.environ.get("MUSE2API_VIDEO_HEDGE_LEASE_TIMEOUT", "5")))
 _OVERLOAD_LOCK = threading.Lock()
+_RENEW_LOCK = threading.Lock()
 _last_overload = 0.0
 
 
@@ -270,7 +271,7 @@ class AccountPoolManager:
             self.cond.notify_all()
 
 
-GEN_LOCK = ConcurrencyLock(limit=CFG.max_concurrency)
+GEN_LOCK = ConcurrencyLock(limit=effective_concurrency())
 ACCOUNT_POOL = AccountPoolManager(store)
 IMAGE_TASK_LOCK = threading.Lock()
 QUEUE_POLICY = QueuePolicy(os.path.join(CFG.data_dir, "generation-queue.json"))
@@ -455,19 +456,23 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
     if not acc or not acc.get("cookies"):
         return acc
     now = time.time()
+    with _RENEW_LOCK:
+        last_renew = int(engine._last_http_renew.get(acc_id, 0))
     last_sync = max(
         int(acc.get("synced_at") or 0),
         int(acc.get("last_keepalive") or 0),
-        int(engine._last_http_renew.get(acc_id, 0)),
+        last_renew,
     )
     if (not force and acc.get("ok") is True and (now - last_sync) < 600
             and not needs_one_tap_renewal(acc["cookies"], acc.get("cookies_exp"), now)):
-        engine._last_http_renew[acc_id] = last_sync
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = last_sync
         return acc
     try:
         res = engine.renew_session_http(acc["cookies"], acc.get("cookies_exp"), wake_vm=wake_vm,
                                         **({"proxy": _account_proxy(acc)} if _account_proxy(acc) else {}))
-        engine._last_http_renew[acc_id] = now
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = now
         if res.get("cookies"):
             store.update_account(acc_id, cookies=res["cookies"],
                                  cookies_exp=res.get("cookies_exp"),
@@ -483,7 +488,8 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
     except MuseSessionUnavailable as exc:
         _persist_session_cookies(acc_id, exc.cookies, exc.cookies_exp)
         # The page load right after must not renew again with the pre-rotation cookie.
-        engine._last_http_renew[acc_id] = now
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = now
         log.warning("HTTP 预续签账号 %s 未分配工作区%s: %s", acc_id,
                     "（已保存轮换后的 cookie）" if exc.rotated else "", exc)
     except Exception as exc:
@@ -1881,8 +1887,8 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                         "object": "image.task", "status": existing["status"],
                         "progress": existing.get("progress", 0),
                         "created_at": existing["created_at"]})
-        # Admission is a queue bound, not the Chromium worker count. Extra jobs wait
-        # for MUSE2API_CONCURRENCY slots and a free Muse account.
+        # Admission is a queue bound. Extra jobs wait for an effective concurrency
+        # slot and a free Muse account; each running job gets its own browser context.
         if sum(t.get("kind") == "image" and t.get("status") in ("queued", "processing")
                for t in tasks) >= CFG.image_queue_limit:
             raise HTTPException(429, "Image queue is full; retry later")
@@ -2277,7 +2283,8 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
     请求带 `tools` 时，会注入【工具调用协议】并把模型输出的 JSON 解析回
     `tool_calls`（muse.ai 没有原生 function calling，这层属于协议适配）。
 
-    对话与生图/生视频共用同一个浏览器实例，靠 `GEN_LOCK` 串行。
+    对话与生图/生视频共用同一个 Chromium 进程。每个任务使用独立 BrowserContext，
+    由 `GEN_LOCK` 限制同时打开的上下文数量；同一账号仍然互斥。
     """
     prompt = build_chat_prompt(req.messages) or (req.prompt or "").strip()
     if not prompt:
@@ -2796,6 +2803,11 @@ def admin_status(_=Depends(site.owner)):
         "media_count": len(os.listdir(CFG.media_dir))
         if os.path.isdir(CFG.media_dir) else 0,
         "browser_running": bool(engine.proc and engine.proc.poll() is None),
+        "concurrency": {
+            "configured": CFG.max_concurrency,
+            "safe_cap": safe_concurrency_cap(),
+            "effective": GEN_LOCK.limit,
+        },
         "essential_cookies": list(ESSENTIAL_COOKIES),
         "base_url": f"{base}/v1" if base else "",
         "config": {"site": CFG.site_url, "cdp_port": CFG.cdp_port,
@@ -2914,7 +2926,8 @@ def patch_account(aid: str, req: AccountPatch, _=Depends(site.owner)):
                         and receipt["identity"] == _proxy_test_identity(proxy, existing.get("cookies"))):
                     changes["proxy_status"] = dict(receipt["result"])
                     changes["note"] = "代理配置已保存，账号浏览器状态待测试"
-                engine._last_http_renew.pop(aid, None)
+                with _RENEW_LOCK:
+                    engine._last_http_renew.pop(aid, None)
             _PROXY_TEST_RECEIPTS.pop(aid, None)
         acc = store.update_account(aid, **changes)
         return store.public_account(acc)
@@ -4015,6 +4028,8 @@ async def _startup():
     if _seed_overload_from_tasks(store.list_tasks(200)):
         log.warning("【并行生成】最近的任务遇到过 muse.ai 过载，视频将先按并行模式生成")
     _init_api_key()
+    log.info("生成并发：配置 %s，本机安全上限 %s，实际槽位 %s。每个任务使用独立 Chromium 上下文，同一账号不会并行。",
+             CFG.max_concurrency, safe_concurrency_cap(), GEN_LOCK.limit)
     asyncio.create_task(_keepalive_loop())
 
 
