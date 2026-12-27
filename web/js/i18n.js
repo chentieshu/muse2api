@@ -102,7 +102,7 @@ const I18N_EN = {
   "获取 Cookie": "Get Cookies",
   "任务记录": "Tasks",
   "媒体库": "Media Library",
-  "接口测试": "API Playground",
+  "创作画布": "Canvas",
   "接入文档": "Integration Docs",
   "系统设置": "Settings",
   "管理 Muse 账号、Cookie、额度与运行状态。": "Manage Muse accounts, cookies, quotas, and health status.",

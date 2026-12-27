@@ -186,6 +186,14 @@ Extension 1.0.3 requires a manual reload in every browser profile. Update checks
 4. **访问管理面板**：
    通过受信任的 HTTPS 地址或本机隧道打开 `/admin`，在面板粘贴密钥并保存。不要将密钥写入 URL。
 
+   在「生成与资产」打开「创作画布」，也可访问 `/admin#canvas`。选择图片或视频、填写描述和参数，再点击发送或按 Ctrl / ⌘ + Enter。提交会实际消耗生成额度。图片和视频分别保留当前页面内的草稿，点击「转视频」可将站内图片带入视频草稿。
+
+   卡片显示任务阶段和已用时间。拖动卡片可比较作品，拖动空白处或用方向键平移，右上角可缩放和整理。点击卡片可预览或播放，右下角可查看任务数据。等待超过 15 分钟后降低查询频率，服务端的排队与生成时限仍然有效。「暂停查询」只停止浏览器查询。恢复后使用原任务号，不再发起生成。
+
+   画布在当前标签页的 `sessionStorage` 中保留最多 24 个任务号及其参数和时间信息，不保存提示词、参考图、返回内容或密钥。刷新后需通过鉴权才能恢复。完整历史请到「任务记录」查看。
+
+   画布组件位于 `web/canvas/`，与下游 `lovol/src/canvas/` 使用相同的 JS 和 CSS。运行 `python tools/build_admin.py` 更新管理页。在安装 Python Playwright、Chromium 和 FFmpeg 的环境中运行 `python tools/check_canvas.py`，即可使用本地模拟数据验证长时间等待、刷新和断线恢复。
+
 ---
 
 ### 方式二：裸机 / VPS 部署（Ubuntu / Debian）

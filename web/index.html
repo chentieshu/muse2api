@@ -8,6 +8,7 @@
 <!-- @style styles/layout.css -->
 <!-- @style styles/components.css -->
 <!-- @style styles/responsive.css -->
+<!-- @style canvas/board.css -->
 </head>
 <body>
 
@@ -55,6 +56,10 @@
       </button>
 
       <div class="nav-group">生成与资产</div>
+      <button data-t="play">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="14" y="3" width="7" height="12" rx="2"/><rect x="3" y="14" width="8" height="7" rx="2"/><path d="M14 19h7"/></svg>
+        <span>创作画布</span>
+      </button>
       <button data-t="tasks">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span>任务记录</span>
@@ -65,10 +70,6 @@
       </button>
 
       <div class="nav-group">开发与集成</div>
-      <button data-t="play">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-        <span>接口测试</span>
-      </button>
       <button data-t="docs">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         <span>接入文档</span>
@@ -200,6 +201,7 @@
 <!-- @script js/pool.js -->
 <!-- @script js/tasks.js -->
 <!-- @script js/media.js -->
+<!-- @script canvas/board.js -->
 <!-- @script js/playground.js -->
 <!-- @script js/updater.js -->
 </body>

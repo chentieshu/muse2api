@@ -10,6 +10,7 @@ let authOK = null;
 function setAuth(ok){
   if (authOK === ok) return;
   authOK = ok;
+  document.dispatchEvent(new Event('admin-auth'));
   $('authBanner').classList.toggle('show', !ok);
   $('keyBox').classList.toggle('ok', ok);
   $('keyBox').classList.toggle('miss', !ok);
@@ -50,6 +51,7 @@ async function saveKey(remember = true){
     return;
   }
   if (attempt !== keyAttempt) return;
+  if (KEY !== candidate) authOK = null;
   KEY = candidate;
   setAuth(true);
   if (remember){
@@ -87,7 +89,7 @@ async function api(path, opts){
     else if (r.ok && data) setAuth(true);
   }
   if (r.status === 401){
-    throw new Error('API Key 未填写或填写错误');
+    throw Object.assign(new Error('API Key 未填写或填写错误'), {status:r.status});
   }
   if (!r.ok) {
     let msg = '';
@@ -113,7 +115,7 @@ async function api(path, opts){
       };
       msg = statusHints[r.status] || ('服务返回了无法解析的响应 (HTTP ' + r.status + ')，请稍后重试或查看服务器日志');
     }
-    throw new Error(msg || ('HTTP ' + r.status));
+    throw Object.assign(new Error(msg || ('HTTP ' + r.status)), {status:r.status});
   }
   return data;
 }

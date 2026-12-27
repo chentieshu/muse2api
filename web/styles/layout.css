@@ -85,3 +85,11 @@
   .settings-grid .card{margin-bottom:0;height:100%}
   .field-stack{display:flex;flex-direction:column;gap:14px}
 
+
+  /* The canvas gets the available workspace. Operational notices stay on the other tabs. */
+  #tab-play.active{display:flex;flex-direction:column;height:max(560px,calc(100dvh - var(--header-h,58px) - 44px))}
+  #playBoard{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .app-content:has(#tab-play.active) :is(#extensionUpgradeNotice,footer){display:none}
+  @media(max-width:960px){
+    #tab-play.active{height:max(510px,calc(100dvh - var(--header-h,58px) - 92px))}
+  }
