@@ -99,11 +99,17 @@
       b.onclick = () => {
         dialog.close();
         navigate('create');
-        board.command(cmd,{job:{...task,hasReference:task.has_reference}});
+        if (cmd==='reuse') board.composer.reuse(task);
+        else {
+          const item=board.placeTask(task);
+          if (cmd!=='place') board.command(cmd,item);
+        }
       };
       actions.append(b);
     };
     if (url && kind==='image' && user.video) add('转视频','animate');
+    if (url && kind==='image' && user.image) add('用作参考','reference');
+    if (task.id||task.job) add('放入画布','place');
     if (prompt && user[kind]) add('复用提示词','reuse');
     if (!dialog.open) dialog.showModal();
   }
@@ -142,12 +148,17 @@
     } catch(e) { if (rev===revision) out.replaceChildren(node('p',e.message)); }
   }
   function navigate(view) {
+    if (current==='create') board.storage?.flush();
     current = view;
     revision++;
     filter = 'all';
     board.hidden = view!=='create';
     for (const section of document.querySelectorAll('.page')) section.hidden = section.id!==view;
-    for (const b of document.querySelectorAll('[data-view]')) b.classList.toggle('active',b.dataset.view===view);
+    for (const b of document.querySelectorAll('[data-view]')) {
+      b.classList.toggle('active',b.dataset.view===view);
+      if (b.dataset.view===view) b.setAttribute('aria-current','page');
+      else b.removeAttribute('aria-current');
+    }
     history.replaceState(null,'',view==='create'?'/#canvas':'/#'+view);
     if (['history','works'].includes(current)) list();
   }
@@ -158,13 +169,11 @@
     board.setTools(!!user.image,!!user.video);
     const capabilities = Object.keys(titles).filter(k=>user[k]).map(k=>titles[k]);
     $('rights').textContent = capabilities.length ? '已开通 '+capabilities.join('、')+'生成权限' : '暂无生成权限，请联系总管理员';
-    board.querySelector('.mc-empty span').textContent = capabilities.length ?
-      '选择一张灵感卡，或在下方描述你的想法' : $('rights').textContent;
-    board.querySelector('.mc-posters').hidden = !capabilities.length;
   }
   function start(account) {
     user=account;
     $('identity').textContent=user.name;
+    $('avatar').textContent=user.name.slice(0,1).toUpperCase();
     $('passwordForm').elements.username.value = user.name;
     $('console').hidden = user.role!=='owner';
     $('gate').hidden=true;

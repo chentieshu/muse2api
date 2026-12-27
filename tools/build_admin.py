@@ -7,6 +7,7 @@ Supported directives in both entry files (on their own lines):
   <!-- @script relative/path.js -->      Inline JS  (adjacent directives merge into one <script>)
 
 {{brand_icon}} embeds the same SVG as the tab icon and the product mark.
+{{print0}} through {{print2}} embed the three locally illustrated starter frames.
 
 Usage:
   python3 tools/build_admin.py           # Build both pages
@@ -68,7 +69,13 @@ def build_html(entry=ENTRY) -> str:
         out.append(f"</{tag}>")
 
     icon = base64.b64encode((WEB_DIR / "lvovl.svg").read_bytes()).decode("ascii")
-    return "\n".join(out).replace("{{brand_icon}}", "data:image/svg+xml;base64," + icon) + "\n"
+    page = "\n".join(out).replace("{{brand_icon}}", "data:image/svg+xml;base64," + icon) + "\n"
+    if entry.name == "workspace.html":
+        for i in range(3):
+            image = WEB_DIR / "canvas" / "prints" / f"print{i}.webp"
+            encoded = base64.b64encode(image.read_bytes()).decode("ascii")
+            page = page.replace("{{print" + str(i) + "}}", "data:image/webp;base64," + encoded)
+    return page
 
 
 def main() -> int:

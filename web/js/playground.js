@@ -2,26 +2,26 @@
 async function mountBoard(board, user, api, showDetails, onChange) {
   const storage = 'muse:paused:' + user.id;
   const jobs = new Map();
-  const l = board.tr;
   const ended = job => ['done','failed'].includes(job.phase);
   board.setTools(!!user.image, !!user.video);
-  if (!user.image && !user.video) board.querySelector('.mc-empty span').textContent = '暂未开通生成权限，请联系总管理员。';
+  board.readiness = () => api('/readyz',{signal:AbortSignal.timeout(5000)});
+  await board.open(user);
 
   board.readImage = file => new Promise((resolve,reject) => {
     if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5000000) {
-      return reject(Error(l('请选择 5 MB 以内的 JPG、PNG 或 WebP。','Choose a JPG, PNG or WebP up to 5 MB.')));
+      return reject(Error('请选择 5 MB 以内的 JPG、PNG 或 WebP。'));
     }
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(Error(l('图片读取失败','Cannot read image')));
+    reader.onerror = () => reject(Error('图片读取失败'));
     reader.readAsDataURL(file);
   });
 
   function render() {
     board.update(Array.from(jobs.values(),job => ({
-      id:job.id, kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
+      id:job.id, taskId:job.taskId, parent:job.parent, kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
       startedAt:job.startedAt, finishedAt:job.finishedAt, phase:job.phase, url:job.url,
-      error:job.error, hasReference:job.hasReference, detail:job.response ? 'info' : '',
+      error:job.error, hasReference:job.hasReference, ref:job.ref, detail:job.response ? 'info' : '',
       canPause:!!job.taskId && !ended(job) && job.phase !== 'paused',
       canResume:!!job.taskId && job.phase === 'paused'
     })));
@@ -40,26 +40,26 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     job.error = message;
     render(); save();
   }
-  function apply(job,r) {
+  function apply(job,r,refresh=true) {
     job.response = r;
     job.prompt = r.prompt || job.prompt;
     job.error = '';
     const status = r.status;
     if (status === 'failed' || status === 'cancelled' || status === 'canceled') {
-      job.error = r.error?.message || r.error || l('生成失败','Generation failed');
+      job.error = r.error?.message || r.error || '生成失败';
       job.phase = 'failed';
     } else if (status === 'completed' || status === 'succeeded') {
       const raw = r.data?.[0]?.url || r.result?.url || r.url || r.video?.url;
       let url;
       try { if (raw) url = new URL(raw,location.href); } catch { /* invalid media URL */ }
-      if (url && /^\/api\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
+      if (url?.origin===location.origin && /^\/api\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
       job.phase = 'done';
 
     } else if (status === 'processing') job.phase = 'generating';
     else if (status === 'queued') job.phase = 'queued';
-    else throw Error(l('无法识别任务状态','Unknown task status'));
+    else throw Error('无法识别任务状态');
     if (ended(job)) job.finishedAt = r.updated_at ? r.updated_at * 1000 : Date.now();
-    render();
+    if (refresh) render();
   }
 
   function wait(signal,ms) {
@@ -100,7 +100,7 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       } catch(e) {
         if (signal.aborted) return;
         if (e.status === 404 || e.status === 410) {
-          job.phase='failed'; job.error=l('任务不存在或已清除','Task missing or removed');
+          job.phase='failed'; job.error='任务不存在或已清除';
           job.finishedAt=Date.now(); render(); save(); return;
         }
         if ([401,403].includes(e.status) || (navigator.onLine && ++failures >= 5)) {
@@ -113,20 +113,54 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     if (!signal.aborted) save();
   }
 
+  function restoreJob(r) {
+    const id=r.id||r.job;
+    const job={id,taskId:id,kind:r.kind,size:r.size,duration:r.duration,
+      hasReference:r.has_reference,startedAt:(r.created_at||r.created)*1000};
+    apply(job,r,false);
+    jobs.set(id,job);
+    return job;
+  }
+  board.includeTask = r=>{
+    const key=r.id||r.job;
+    const task={...r,status:r.status||'completed'};
+    let job=Array.from(jobs.values()).find(j=>j.taskId===key);
+    if (job) {
+      job.poll?.abort();
+      apply(job,task,false);
+      save();
+    } else job=restoreJob(task);
+    render();
+    if (!ended(job)) watch(job);
+  };
   async function restore() {
-    const {tasks} = await api('/api/tasks');
+    const {tasks} = await api('/api/tasks',{signal:AbortSignal.timeout(15000)});
     let paused;
     try { paused = new Set(JSON.parse(sessionStorage.getItem(storage) || '[]')); }
     catch { paused = new Set(); }
-    const all = tasks.filter((t,i) => i < 24 || ['queued','processing'].includes(t.status));
+    const pinned=new Set();
+    for (const item of [...board.scene.items,...Object.values(board.composer.drafts)]) {
+      if (item.type==='job') pinned.add(item.id);
+      if (item.ref?.type==='job') pinned.add(item.ref.id);
+    }
+    const all = tasks.filter((t,i) => (!board.saved && i < 24) || pinned.has(t.id) || ['queued','processing'].includes(t.status));
     for (const r of all.reverse()) {
-      const job = {id:r.id,taskId:r.id,kind:r.kind,size:r.size,duration:r.duration,
-        hasReference:r.has_reference,startedAt:r.created_at*1000};
-      jobs.set(job.id,job);
-      apply(job,r);
+      const job=restoreJob(r);
       if (!ended(job) && paused.has(r.id)) { job.phase='paused'; job.finishedAt=Date.now(); }
     }
+    // Administrators can clear task records while keeping finished media.
+    // Only fetch the gallery if a saved frame or reference needs it.
+    let missingMedia;
+    if ([...pinned].some(id=>!jobs.has(id))) {
+      try {
+        const {media}=await api('/api/media',{signal:AbortSignal.timeout(10000)});
+        for (const file of media) {
+          if (pinned.has(file.job) && !jobs.has(file.job)) restoreJob({...file,status:'completed'});
+        }
+      } catch (error) { missingMedia=error; }
+    }
     render();
+    board.finishRestore(missingMedia);
     for (const job of jobs.values()) if (!ended(job) && job.phase !== 'paused') watch(job);
   }
 
@@ -141,6 +175,7 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       if (jobs.get(job.id) !== job) return;
       if (!r?.id) throw Error();
       job.taskId = r.id;
+      delete job.ref;
       apply(job,r);
       save();
       if (!ended(job)) watch(job);
@@ -151,19 +186,18 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       job.finishedAt = Date.now();
       job.error = e.status && e.status < 500 ? e.message :
         (e.status ? e.message + ' ' : '') +
-        l('提交结果未知，请先查看任务记录，避免重复提交。','Submission uncertain. Check Tasks before resubmitting.');
+        '提交结果未知，请先查看任务记录，避免重复提交。';
       render();
+      board.composer.checkReady();
     }
   }
-  board.onCreate = data => {
+  board.onCreate = (data,parent,ref) => {
     if (!user[data.kind]) { board.warn('生成权限已关闭'); return false; }
     const {reference_image,...options} = data;
-    const id = crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-');
-    const job = {...options, id, startedAt:Date.now(),phase:'connecting',hasReference:!!reference_image};
-    if (jobs.size >= 24) {
-      const oldest = Array.from(jobs.values()).find(ended);
-      if (!oldest) { board.warn(l('请先等待已有任务完成。','Wait for an existing task to finish.')); return false; }
-      jobs.delete(oldest.id);
+    const id = CanvasUI.uid();
+    const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',hasReference:!!reference_image};
+    if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=24) {
+      board.warn('请先等待已有任务完成。'); return false;
     }
     jobs.set(job.id,job);
     render();
@@ -173,12 +207,10 @@ async function mountBoard(board, user, api, showDetails, onChange) {
   board.onAction = (action,item) => {
     const job = jobs.get(item.id);
     if (!job) return;
-    if (action === 'pause') pause(job,l('只暂停查询，任务仍可能运行。','Checks paused. Generation may continue.'));
+    if (action === 'pause') pause(job,'只暂停查询，任务仍可能运行。');
     if (action === 'resume') watch(job,true);
     if (action === 'info') showDetails(job.response);
   };
-  board.querySelector('form').inert = true;
   try { await restore(); }
-  catch (e) { board.warn(e.message); }
-  finally { board.querySelector('form').inert = false; }
+  catch (e) { board.finishRestore(e); }
 }
