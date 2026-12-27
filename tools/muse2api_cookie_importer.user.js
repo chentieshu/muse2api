@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         Muse2API Cookie 导入助手
+// @name         lvovl Cookie 导入助手
 // @namespace    https://github.com/czg86389-hub/muse2api
 // @version      1.2.0
-// @description  在 muse.ai 网页上一键导出并推送核心 Cookie 至 muse2api 账号池，支持现代化悬浮面板、状态指示与剪贴板备份
+// @description  在 muse.ai 网页上一键导出并推送核心 Cookie 至 lvovl 账号池，支持现代化悬浮面板、状态指示与剪贴板备份
 // @author       MUSE2API Contributors
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -242,7 +242,7 @@
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid #1e293b;">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:#38bdf8; box-shadow:0 0 10px #38bdf8;"></span>
-            <b style="font-size:15px; color:#f1f5f9; letter-spacing:0.3px;">muse2api 导入面板</b>
+            <b style="font-size:15px; color:#f1f5f9; letter-spacing:0.3px;">lvovl 导入面板</b>
             <span style="font-size:11px; background:#1e293b; color:#94a3b8; padding:1px 6px; border-radius:6px;">v1.2.0</span>
           </div>
           <button id="muse-close-btn" style="background:transparent; border:none; color:#64748b; font-size:18px; cursor:pointer; padding:0 4px; line-height:1;">✕</button>
@@ -363,7 +363,7 @@
                   color:#fff; display:flex; align-items:center; justify-content:center;
                   cursor:pointer; box-shadow:0 8px 24px rgba(37, 99, 235, 0.45); font-size:18px;
                   user-select:none; transition:transform 0.2s, box-shadow 0.2s;"
-           title="点击展开 muse2api 导入面板"
+           title="点击展开 lvovl 导入面板"
            onmouseover="this.style.transform='scale(1.08)'"
            onmouseout="this.style.transform='scale(1)'">
         ⚡
@@ -374,7 +374,7 @@
   }
 
   if (typeof GM_registerMenuCommand === 'function') {
-    GM_registerMenuCommand('🚀 打开 muse2api 导入面板', togglePanel);
+    GM_registerMenuCommand('🚀 打开 lvovl 导入面板', togglePanel);
     GM_registerMenuCommand('⚡ 直接一键推送当前账号', () => executePush());
   }
 

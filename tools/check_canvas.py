@@ -83,8 +83,14 @@ def run(tmp, screenshots):
                 if screenshots:
                     page.screenshot(path=screenshots/(name+".png"))
             owner = page_for("owner", "test-owner-password")
+            assert owner.title() == "lvovl · 创作工作台"
+            expect(owner.locator("#auth .brand")).to_have_text("lvovl")
             owner.click("#enter")
+            expect(owner.locator("aside .brand")).to_have_text("lvovl")
             owner.click("#console")
+            expect(owner).to_have_title("lvovl · 工作台管理")
+            expect(owner.locator(".logo")).to_contain_text("lvovl")
+            owner.wait_for_function("document.querySelector('.logo img')?.naturalWidth > 0")
             member = page_for("creator", "studio-fixture-pass")
             member.locator("#auth [name=name]").fill("")
             member.locator("#auth [name=password]").fill("")
@@ -105,6 +111,7 @@ def run(tmp, screenshots):
             expect(member.locator("#console")).to_be_hidden()
             expect(member.locator("#playBoard")).to_be_visible()
             member.wait_for_timeout(200)
+            member.wait_for_function("document.querySelector('aside .brand img')?.naturalWidth > 0")
             snap(member,"canvas")
             member.click("[data-example='1']")
             member.click(".mc-submit")

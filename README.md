@@ -1,4 +1,4 @@
-# MUSE2API
+# lvovl
 
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%2B-blue?logo=python" alt="Python Version" />
@@ -8,9 +8,9 @@
   <img src="https://img.shields.io/badge/License-MIT-orange" alt="License" />
 </p>
 
-**muse2api 2.0** 把创作画布、个人任务与作品、总管理后台和模型 API 放在同一个 FastAPI 服务里。浏览器打开 `/` 即可登录，无需下游站点或前端构建服务。
+**lvovl 2.0** 把创作画布、个人任务与作品、总管理后台和模型 API 放在同一个 FastAPI 服务里。浏览器打开 `/` 即可登录，无需下游站点或前端构建服务。
 
-![muse2api 创作画布](docs/studio/canvas.png)
+![lvovl 创作画布](docs/studio/canvas.png)
 
 [查看图片与视频同时等待的界面](docs/studio/waiting.png) · [手机端](docs/studio/mobile.png)
 
@@ -32,6 +32,8 @@ python -m uvicorn app:app --host 127.0.0.1 --port 18610
 4. 任务卡分别显示排队、生成、重连和已用时间。等待满 15 分钟后降低轮询频率。暂停只影响当前页面查询，恢复时继续使用原任务号。刷新后从服务端恢复最近 24 条记录和仍在进行的任务。服务进程重启会中断正在执行的任务。
 
 ## 2.0 升级说明
+
+项目名称已改为 **lvovl**。为兼容已有部署，环境变量仍使用 `MUSE2API_*`，Compose 和 systemd 服务名仍为 `muse2api`。已有工作台账号、会话、作品和模型 API 无需迁移。
 
 - 停机备份 `.env` 和整个 `data/`，包括 SQLite 数据库和日志文件。账号池、历史任务和媒体仍保留。工作台使用独立的本地账号体系，不迁移其他站点的账号。先更新依赖并运行一次 `python tools/init_owner.py`，无默认密码，公开注册无法成为总管理员。
 - `data/studio.sqlite3` 保存密码哈希、会话摘要、权限、任务归属、审计记录和签名密钥。请与媒体文件一同备份、恢复，并限制目录访问。单实例、单 Uvicorn worker 运行，勿将数据目录映射为静态站点。回退时同时恢复代码和升级前的数据备份，防止旧版公开新增作品。
@@ -299,7 +301,7 @@ docker compose up -d
 
 - 判断“本仓库的服务”时，要求监听该端口的进程命令行是 `uvicorn app:app` 且端口匹配，并且该进程或其祖先进程是本仓库 `venv\Scripts` 下的解释器（Windows 的 venv 解释器是启动器，真正的监听进程是它的子进程，因此按祖先链判断）。
 - 端口被别的程序占用时，`start` 与 `stop` 都只报告占用者（PID / 进程名 / 路径 / 命令行）并退出，不会动它。
-- 端口上跑着 muse2api 但不是本脚本启动的（例如你手动敲过命令），`stop` 会拒绝并提示；确认无误后可用 `muse2api.bat stop -Force`。
+- 端口上跑着 lvovl 但不是本脚本启动的（例如你手动敲过命令），`stop` 会拒绝并提示；确认无误后可用 `muse2api.bat stop -Force`。
 - 浏览器清理只匹配**同时**带有本实例 profile 完整路径与 `--remote-debugging-port=<本实例 CDP 端口>` 的进程，所以另一个 checkout 的实例、以及你自己的浏览器窗口都不会被牵连。
 
 **多实例并存**：不同 checkout 若要同时运行，请给每个实例配置不同的 `MUSE2API_PORT` 与 `MUSE2API_CDP_PORT`，并各自指定独立的 `MUSE2API_PROFILE_ROOT`（默认值 `%USERPROFILE%\muse2api-profiles` 是共享的）。
@@ -742,9 +744,8 @@ python tests/test_vm_wait.py engine.py --assert
 ```bash
 python tests/test_session_health.py
 ```
-# MUSE2API 1.6.1
 
-## 更新说明（2026-10-13）
+## 历史版本 v1.6.1（2026-10-13）
 
 - 修复多账号额度查询串读：额度查询绑定对应账号的浏览器页面，避免不同账号之间显示错误余额和用量。
 - 额度读取失败或未读到有效数据时保留旧缓存，并明确报告读取失败，避免将无效结果当成实时额度。

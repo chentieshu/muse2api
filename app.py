@@ -1,4 +1,4 @@
-"""muse2api — 把 Muse(muse.ai) 网页免费账号的对话/生图/生视频额度反代成 API。
+"""lvovl 独立创作工作台与 Muse 模型 API。
 
 OpenAI 兼容:
   POST /v1/chat/completions          （文本 / 代码对话，支持 stream，可接 Codex）
@@ -133,7 +133,7 @@ if not log.handlers:
     log.addHandler(_h)
 
 CFG.ensure_dirs()
-app = FastAPI(title="muse2api", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="lvovl", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 site = studio.Studio(CFG)
 app.add_middleware(studio.BrowserBoundary)
 
@@ -3173,13 +3173,13 @@ def extension_zip(_=Depends(site.owner)):
             for name in sorted(names):
                 p = os.path.join(root, name)
                 relative_path = os.path.relpath(p, src).replace(os.sep, "/")
-                z.write(p, f"muse2api-extension/{relative_path}")
+                z.write(p, f"lvovl-extension/{relative_path}")
     buf.seek(0)
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
         headers={"Content-Disposition":
-                 'attachment; filename="muse2api-extension.zip"',
+                 'attachment; filename="lvovl-extension.zip"',
                  "Cache-Control": "no-store"})
 
 
@@ -3295,7 +3295,7 @@ def _admin_html() -> str:
     except OSError:
         return ("<!doctype html><meta charset=utf-8><body style='background:#0b0f19;"
                 "color:#e6e8ee;font-family:system-ui;padding:40px'>"
-                "<h2>muse2api</h2><p>管理页面文件 admin.html 缺失。</p>"
+                "<h2>lvovl</h2><p>管理页面文件 admin.html 缺失。</p>"
                 "<p>接口可用：<code>/v1/images/generations</code>、"
                 "<code>/v1/videos</code></p></body>")
 
@@ -3674,7 +3674,7 @@ def _git(args: list[str], timeout: int = 30):
 
 
 def _ensure_git_repo(token: str = ""):
-    """确保 BASE_DIR 已初始化为绑定 czg86389-hub/muse2api 的 Git 仓库。"""
+    """确保 BASE_DIR 已初始化为绑定所配置远端的 Git 仓库。"""
     git_dir = os.path.join(BASE_DIR, ".git")
     remote_url = f"https://x-access-token:{token}@github.com/{REPO_SLUG}.git" if token else f"{REPO_URL}.git"
     if not os.path.isdir(git_dir):

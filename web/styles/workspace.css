@@ -8,13 +8,13 @@ button:disabled{opacity:.5;cursor:wait}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent)}
 h1{font-size:26px;letter-spacing:-.8px}h2{font-size:18px}
 p{color:var(--sub);margin:10px 0}
-.brand{display:flex;gap:11px;align-items:center;letter-spacing:-.6px;font-size:21px;font-weight:680}
-.brand svg{width:34px;height:34px}
+.brand{display:flex;gap:11px;align-items:center;letter-spacing:-.8px;font-size:25px;font-weight:720}
+.brand img{width:34px;height:34px}
 #gate{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;padding:22px}
 .landscape{border-radius:22px;overflow:hidden;position:relative;background:#222}
 .landscape>svg{width:100%;height:100%;position:absolute}
 .cover{position:absolute;bottom:7%;left:9%}
-.cover span{letter-spacing:3px;font-size:11px;font-weight:550;color:#c3b7f7}
+.cover span{letter-spacing:2px;font-size:14px;font-weight:600;color:#c3b7f7}
 .cover h1{font-size:clamp(28px,3.2vw,50px);margin-top:12px;letter-spacing:-1px}
 .signin{display:grid;place-items:center;padding:32px}
 form{width:min(100%,370px)}
@@ -70,7 +70,7 @@ aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;str
 @media(max-width:760px){
   .landscape{display:none}#gate{display:flex;justify-content:center;padding:24px}.signin{width:100%;padding:0}
   #app{flex-direction:column}aside{display:flex;flex-direction:row;align-items:center;width:100%;padding:6px;border:0;border-bottom:1px solid var(--line)}
-  aside .brand{margin:0 5px;font-size:0;gap:0}aside .brand svg{width:28px;height:28px}aside nav,.account{display:flex;align-items:center;gap:2px}
+  aside .brand{margin:0 5px;font-size:0;gap:0}aside .brand img{width:28px;height:28px}aside nav,.account{display:flex;align-items:center;gap:2px}
   aside :is(button,a){height:36px;font-size:12px;gap:3px;width:auto;padding:0 7px}
   aside nav button svg,#running,#identity{display:none}
   .account{margin:0 0 0 auto;padding:0;border:0}.account :is(button,a){font-size:0;gap:0;justify-content:center}

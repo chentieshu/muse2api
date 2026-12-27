@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>muse2api · 创作工作台</title>
+<meta name="application-name" content="lvovl">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+CiAgPHJlY3Qgd2lkdGg9IjM2IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiNiY2FhZmYiLz4KICA8ZyBmaWxsPSIjMjAxOTM0Ij4KICAgIDxjaXJjbGUgY3g9IjE4IiBjeT0iMTEuNSIgcj0iMy42Ii8+CiAgICA8cGF0aCBkPSJNNS41IDExaDZMMTggMjNsNi41LTEyaDZsLTkgMTZhNCA0IDAgMCAxLTcgMHoiLz4KICA8L2c+Cjwvc3ZnPgo=">
+<title>lvovl · 创作工作台</title>
 <style>
 /* The board keeps its host's theme while sharing layout and motion. */
 creation-board {
@@ -172,13 +174,13 @@ button:disabled{opacity:.5;cursor:wait}
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent)}
 h1{font-size:26px;letter-spacing:-.8px}h2{font-size:18px}
 p{color:var(--sub);margin:10px 0}
-.brand{display:flex;gap:11px;align-items:center;letter-spacing:-.6px;font-size:21px;font-weight:680}
-.brand svg{width:34px;height:34px}
+.brand{display:flex;gap:11px;align-items:center;letter-spacing:-.8px;font-size:25px;font-weight:720}
+.brand img{width:34px;height:34px}
 #gate{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;padding:22px}
 .landscape{border-radius:22px;overflow:hidden;position:relative;background:#222}
 .landscape>svg{width:100%;height:100%;position:absolute}
 .cover{position:absolute;bottom:7%;left:9%}
-.cover span{letter-spacing:3px;font-size:11px;font-weight:550;color:#c3b7f7}
+.cover span{letter-spacing:2px;font-size:14px;font-weight:600;color:#c3b7f7}
 .cover h1{font-size:clamp(28px,3.2vw,50px);margin-top:12px;letter-spacing:-1px}
 .signin{display:grid;place-items:center;padding:32px}
 form{width:min(100%,370px)}
@@ -234,7 +236,7 @@ aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;str
 @media(max-width:760px){
   .landscape{display:none}#gate{display:flex;justify-content:center;padding:24px}.signin{width:100%;padding:0}
   #app{flex-direction:column}aside{display:flex;flex-direction:row;align-items:center;width:100%;padding:6px;border:0;border-bottom:1px solid var(--line)}
-  aside .brand{margin:0 5px;font-size:0;gap:0}aside .brand svg{width:28px;height:28px}aside nav,.account{display:flex;align-items:center;gap:2px}
+  aside .brand{margin:0 5px;font-size:0;gap:0}aside .brand img{width:28px;height:28px}aside nav,.account{display:flex;align-items:center;gap:2px}
   aside :is(button,a){height:36px;font-size:12px;gap:3px;width:auto;padding:0 7px}
   aside nav button svg,#running,#identity{display:none}
   .account{margin:0 0 0 auto;padding:0;border:0}.account :is(button,a){font-size:0;gap:0;justify-content:center}
@@ -246,10 +248,6 @@ aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;str
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="mark" viewBox="0 0 36 36">
-    <rect width="36" height="36" fill="#b1a0ff" rx="11"/>
-    <path d="M7 24V12q0-4 4-2l7 9 7-9q4-2 4 2v12h-5v-6l-6 8-6-8v6z" fill="#201934"/>
-  </symbol>
   <symbol id="canvas" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16m0-10h11"/></symbol>
   <symbol id="tasks" viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8 8 0 1 1 .9 6M12 8v5l3 2"/></symbol>
   <symbol id="library" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 2-2 5 4"/><circle cx="15" cy="9" r="1.6"/></symbol>
@@ -281,11 +279,11 @@ aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;str
       <path d="M0 667Q274 696 460 617T700 542V840H0" fill="#101222"/>
       <path d="M295 604q84 9 126 2t102 9q-27-8-99-5t-129-6" fill="#fac9a7"/>
     </svg>
-    <div class="cover"><span>MUSE2API &nbsp; / &nbsp; STUDIO</span><h1>从一个画面开始。</h1></div>
+    <div class="cover"><span>lvovl &nbsp; / &nbsp; studio</span><h1>从一个画面开始。</h1></div>
   </section>
   <section class="signin">
     <form id="auth">
-      <div class="brand"><svg><use href="#mark"/></svg>muse2api</div>
+      <div class="brand"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+CiAgPHJlY3Qgd2lkdGg9IjM2IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiNiY2FhZmYiLz4KICA8ZyBmaWxsPSIjMjAxOTM0Ij4KICAgIDxjaXJjbGUgY3g9IjE4IiBjeT0iMTEuNSIgcj0iMy42Ii8+CiAgICA8cGF0aCBkPSJNNS41IDExaDZMMTggMjNsNi41LTEyaDZsLTkgMTZhNCA0IDAgMCAxLTcgMHoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="">lvovl</div>
       <h1 id="greeting">登录工作台</h1>
       <p id="intro">继续创作图片与视频，查看你的作品。</p>
       <label>账号<input name="name" required autocomplete="username" placeholder="输入账号" pattern="[a-zA-Z0-9_.\-]{3,48}" maxlength="48" title="3–48 位英文、数字、点、下划线或连字符"></label>
@@ -298,7 +296,7 @@ aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;str
 </main>
 <div id="app" hidden>
   <aside>
-    <div class="brand"><svg><use href="#mark"/></svg>muse2api</div>
+    <div class="brand"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzNiAzNiI+CiAgPHJlY3Qgd2lkdGg9IjM2IiBoZWlnaHQ9IjM2IiByeD0iMTEiIGZpbGw9IiNiY2FhZmYiLz4KICA8ZyBmaWxsPSIjMjAxOTM0Ij4KICAgIDxjaXJjbGUgY3g9IjE4IiBjeT0iMTEuNSIgcj0iMy42Ii8+CiAgICA8cGF0aCBkPSJNNS41IDExaDZMMTggMjNsNi41LTEyaDZsLTkgMTZhNCA0IDAgMCAxLTcgMHoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="">lvovl</div>
     <nav>
       <button data-view="create"><svg><use href="#canvas"/></svg>创作画布</button>
       <button data-view="history"><svg><use href="#tasks"/></svg>我的任务<span id="running"></span></button>

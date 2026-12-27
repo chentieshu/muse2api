@@ -1,4 +1,4 @@
-"""muse2api 配置。"""
+"""lvovl 配置，沿用 MUSE2API_* 环境变量。"""
 from __future__ import annotations
 
 import os

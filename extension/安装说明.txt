@@ -1,16 +1,16 @@
-Muse2API Cookie 导入扩展 —— 安装说明
+lvovl Cookie 导入扩展 —— 安装说明
 =====================================
 
 这个扩展只做一件事：把你浏览器里 muse.ai 的登录 Cookie
-同步到你的 muse2api 服务。不用装 Python、不用开终端。
+同步到你的 lvovl 服务。不用装 Python、不用开终端。
 
 
 一、解压
 --------
-把 muse2api-extension.zip 解压到一个你不会删掉的目录，例如：
+把 lvovl-extension.zip 解压到一个你不会删掉的目录，例如：
 
-    Windows : D:\muse2api-extension
-    macOS   : ~/Documents/muse2api-extension
+    Windows : D:\lvovl-extension
+    macOS   : ~/Documents/lvovl-extension
 
 解压后应该能看到 manifest.json、popup.html、popup.js 三个文件。
 
@@ -47,7 +47,7 @@ Edge：
 ------------
 Q: 无痕窗口已登录，但导入了普通窗口账号，或测试提示 /api/session HTTP 401
 A: 1.0.2 及更早版本没有按当前窗口选择 Cookie 存储区，可能读到普通窗口里的旧会话。
-   从你的 Muse2API 管理页下载 1.1.0，替换原扩展目录并重新加载；在登录 Muse 的同一窗口重试。
+   从你的 lvovl 管理页下载 1.1.0，替换原扩展目录并重新加载；在登录 Muse 的同一窗口重试。
    1.1.0 找不到对应存储区时会停止导入，不会回退到其它窗口。已注销的会话仍需要在官网重新登录。
 
 Q: 提示「没读到 muse.ai 的 Cookie」
@@ -70,4 +70,4 @@ A: 不会。扩展使用 cookies、storage 和 activeTab 权限，代码就在 p
 
 五、卸载
 --------
-chrome://extensions → 找到「Muse2API Cookie 导入」→ 移除。
+chrome://extensions → 找到「lvovl Cookie 导入」→ 移除。

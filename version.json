@@ -1,14 +1,15 @@
 {
+  "name": "lvovl",
   "version": "2.0.0",
   "standalone_studio": true,
   "updated_at": "2026-12-27",
   "repo": "https://github.com/chentieshu/muse2api",
   "highlights": [
-    "独立创作工作台、账号审批和个人作品库。请在服务器运行 python tools/init_owner.py 创建总管理员。",
+    "lvovl 独立创作工作台、账号审批和个人作品库。请在服务器运行 python tools/init_owner.py 创建总管理员。",
     "请手动升级浏览器扩展至 1.1.0，使用一次性导入凭证。原 API Key 仅用于模型调用。"
   ],
   "highlights_en": [
-    "Standalone studio with local accounts and private media. Run python tools/init_owner.py on the server before signing in.",
+    "lvovl standalone studio with local accounts and private media. Run python tools/init_owner.py on the server before signing in.",
     "Update to extension 1.1.0 in every browser profile and issue a one-time import ticket. Model keys cannot manage the server."
   ]
 }
