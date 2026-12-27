@@ -22,6 +22,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       id:job.id, taskId:job.taskId, parent:job.parent, kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
       startedAt:job.startedAt, finishedAt:job.finishedAt, phase:job.phase, url:job.url,
       error:job.error, hasReference:job.hasReference, ref:job.ref, detail:job.response ? 'info' : '',
+      waitReason:job.waitReason, queueAhead:job.queueAhead, sourceMedia:job.sourceMedia,
+      video_mode:job.video_mode, edit:job.edit, submit:job.submit,
       canPause:!!job.taskId && !ended(job) && job.phase !== 'paused',
       canResume:!!job.taskId && job.phase === 'paused'
     })));
@@ -54,10 +56,15 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       try { if (raw) url = new URL(raw,location.href); } catch { /* invalid media URL */ }
       if (url?.origin===location.origin && /^\/api\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
       job.phase = 'done';
-
     } else if (status === 'processing') job.phase = 'generating';
     else if (status === 'queued') job.phase = 'queued';
     else throw Error('无法识别任务状态');
+    job.queueAhead = r.queue_ahead;
+    job.waitReason = r.wait_reason || '';
+    job.sourceMedia = r.source_media || job.sourceMedia;
+    job.video_mode = r.video_mode || job.video_mode;
+    job.edit = r.edit || job.edit;
+    if (r.reference_media_list) job.reference_media_list = r.reference_media_list;
     if (ended(job)) job.finishedAt = r.updated_at ? r.updated_at * 1000 : Date.now();
     if (refresh) render();
   }
@@ -119,7 +126,12 @@ async function mountBoard(board, user, api, showDetails, onChange) {
   function restoreJob(r) {
     const id=r.id||r.job;
     const job={id,taskId:id,kind:r.kind,size:r.size,duration:r.duration,
-      hasReference:r.has_reference,startedAt:(r.created_at||r.created)*1000};
+      hasReference:r.has_reference,startedAt:(r.created_at||r.created)*1000,
+      sourceMedia:r.source_media, video_mode:r.video_mode, edit:r.edit,
+      reference_media:r.source_media, reference_media_list:r.reference_media_list,
+      submit:{kind:r.kind,prompt:r.prompt,size:r.size,duration:r.duration,
+        reference_media:r.source_media, reference_media_list:r.reference_media_list,
+        edit:r.edit, video_mode:r.video_mode}};
     apply(job,r,false);
     jobs.set(id,job);
     return job;
@@ -169,7 +181,9 @@ async function mountBoard(board, user, api, showDetails, onChange) {
 
   async function submit(job,reference) {
     const body = {prompt:job.prompt,size:job.size,reference_image:reference,
+      ...(job.reference_images ? {reference_images:job.reference_images} : {}),
       ...(job.reference_media ? {reference_media:job.reference_media} : {}),
+      ...(job.reference_media_list ? {reference_media_list:job.reference_media_list} : {}),
       ...(job.edit ? {edit:true} : {}),
       ...(job.kind === 'video' ? {duration:job.duration} : {}),
       ...(job.video_mode ? {video_mode:job.video_mode} : {})};
@@ -181,7 +195,6 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       if (jobs.get(job.id) !== job) return;
       if (!r?.id) throw Error();
       job.taskId = r.id;
-      delete job.ref;
       apply(job,r);
       save();
       if (!ended(job)) watch(job, true);
@@ -202,7 +215,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     const {reference_image,...options} = data;
     const id = CanvasUI.uid();
     const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',
-      hasReference:!!reference_image || !!options.reference_media};
+      hasReference:!!reference_image || !!options.reference_media || !!options.reference_images || !!options.reference_media_list,
+      submit:{...options, reference_image, kind:data.kind, prompt:data.prompt, size:data.size}};
     if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=32) {
       board.warn('进行中的任务已满，请等部分完成后再提交。'); return false;
     }
@@ -217,6 +231,16 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     if (action === 'pause') pause(job,'只暂停查询，任务仍可能运行。');
     if (action === 'resume') watch(job,true);
     if (action === 'info') showDetails(job.response);
+    if (action === 'resubmit') {
+      const payload = job.submit || {
+        kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
+        reference_media:job.sourceMedia || job.reference_media,
+        reference_media_list:job.reference_media_list,
+        edit:job.edit, video_mode:job.video_mode
+      };
+      if (!payload.prompt) return board.warn('没有可重新提交的提示词');
+      board.onCreate(payload, job.parent, job.ref);
+    }
   };
   try { await restore(); }
   catch (e) { board.finishRestore(e); }

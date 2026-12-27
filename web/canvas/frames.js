@@ -16,7 +16,7 @@ class CanvasFrames {
       if (!this.urls.has(item.file)) this.urls.set(item.file,URL.createObjectURL(item.file));
       return this.urls.get(item.file);
     }
-    return this.board.jobs.get(item.id)?.url;
+    return this.board.jobs.get(item.id)?.url || item.url;
   }
   releaseUnused() {
     if (!this.urls.size) return;
@@ -68,7 +68,7 @@ class CanvasFrames {
       const title=this.title(item);
       const signature=JSON.stringify([item.type,item.index,item.name,job.phase,job.url,job.error,
         job.canPause,job.canResume,job.detail,job.size,job.duration,title,item.text,item.prompt,
-        item.ref?.id,item.unconfirmed,job.kind]);
+        item.ref?.id,item.unconfirmed,job.kind,job.waitReason,job.queueAhead,job.sourceMedia]);
       node.item=item;
       if (signature!==node.signature) {
         node.signature=signature;
@@ -142,13 +142,14 @@ class CanvasFrames {
       const active=job.phase && !['done','failed','paused'].includes(job.phase);
       const label=this.phase(job);
       const action=job.canPause?b('pause','pause','暂停查询',true):
-        job.canResume?b('resume','play','继续查询',true):job.phase==='failed'?b('reuse','edit','重新编辑',true):'';
+        job.canResume?b('resume','play','继续查询',true):job.phase==='failed'?
+          b('resubmit','reset','重新提交',true)+b('reuse','edit','重新编辑',true):'';
       stage.innerHTML=`<div class="mc-state"><div class="mc-placeholder">
          ${active?'<i class="mc-breathe"></i>':icon(job.phase==='paused'?'pause':'info')}
          <span role="status">${label}</span><span class="mc-time"></span>
          <small></small>${action}</div></div>`;
       const hint=stage.querySelector('small');
-      hint.textContent=job.error||({queued:'等待可用资源',generating:'可以继续编辑画布',retrying:'仅重新查询，不重复提交',
+      hint.textContent=job.error||job.waitReason||({queued:'等待可用资源',generating:'可以继续编辑画布',retrying:'仅重新查询，不重复提交',
         paused:'任务仍可能在运行',done:'请打开任务详情查看'}[job.phase]||'');
       hint.title=hint.textContent;
     }
@@ -220,8 +221,16 @@ class CanvasFrames {
     const ready=item.type==='sample'||item.type==='asset'||(job.phase==='done'&&job.url);
     const canWrite=composer.allowed.image||composer.allowed.video;
     const parts=[];
-    if (scene.selected.size>1) parts.push('<span>已选 '+scene.selected.size+' 项</span>',
-      b('focus','fit','适应所选'),b('tidy','grid','排列所选',true));
+    if (scene.selected.size>1) {
+      parts.push('<span>已选 '+scene.selected.size+' 项</span>',
+        b('focus','fit','适应所选'),b('tidy','grid','排列所选',true));
+      const readySelected=[...scene.selected].map(id=>scene.items.find(i=>i.id===id)).filter(item=>{
+        if (!item) return false;
+        const info=this.details(item);
+        return item.type==='sample'||item.type==='asset'||(info.phase==='done'&&info.url);
+      });
+      if (readySelected.length) parts.push(b('download-selected','download','下载所选',true));
+    }
     else if (item.type==='note') parts.push(b('edit-note','pencil','编辑便签',true),b('reuse','edit','填入提示词',true));
     else if (item.type==='draft') parts.push(b('edit-draft','edit','编辑草稿',true));
     else {
@@ -233,9 +242,12 @@ class CanvasFrames {
       if (ready && job.kind==='video' && canWrite) {
         parts.push(b('preview','camera','播放与取帧',true));
         if (composer.allowed.video) parts.push(b('revise-video','edit','修改视频',true));
+        if (composer.allowed.video) parts.push(b('extend-video','video','续拍',true));
       }
+      if (ready && (job.sourceMedia || item.parent))
+        parts.push(b('compare','expand','对照原作',true));
       if (job.prompt && composer.allowed[job.kind])
-        parts.push(job.phase==='failed'?b('reuse','edit','重新编辑',true):b('reuse','copy','复用提示词'));
+        parts.push(job.phase==='failed'?b('resubmit','reset','重新提交',true)+b('reuse','edit','重新编辑',true):b('reuse','copy','复用提示词'));
       if (ready) {
         if (job.kind!=='video'||!canWrite) parts.push(b('preview','expand','预览'));
         parts.push(b('download','download','下载'));
@@ -308,5 +320,59 @@ class CanvasFrames {
     a.download=item.type==='sample'?this.title(item)+'.webp':item.type==='asset'?
       (item.file.name||'frame.jpg'):'';
     a.click();
+  }
+  downloadSelected() {
+    const items=this.board.scene.items.filter(item=>this.board.scene.selected.has(item.id));
+    let count=0;
+    for (const item of items) {
+      const info=this.details(item);
+      if (!(item.type==='sample'||item.type==='asset'||(info.phase==='done'&&info.url))) continue;
+      this.download(item);
+      count++;
+    }
+    this.board.toast(count?('已开始下载 '+count+' 个作品'):'所选内容里没有可下载的成品');
+  }
+  sourceItem(item) {
+    const job=this.details(item);
+    const source=job.sourceMedia;
+    if (source) {
+      const match=this.board.scene.items.find(other=>{
+        const url=this.source(other);
+        return url===source || (url && url.replace(/\/thumbnail$/,'')===source);
+      });
+      if (match) return match;
+      return {id:'source-'+item.id, type:'job', url:source, kind:source.endsWith('.mp4')||source.endsWith('.webm')?'video':'image'};
+    }
+    return this.board.scene.items.find(other=>other.id===item.parent) || null;
+  }
+  async compare(item) {
+    const source=this.sourceItem(item);
+    const resultUrl=this.source(item);
+    if (!resultUrl) return this.board.toast('还没有可对照的成品');
+    const dialog=this.board.querySelector('.mc-lightbox');
+    const wrap=document.createElement('div');
+    wrap.className='mc-compare';
+    const add=(label,url,kind)=>{
+      const figure=document.createElement('figure');
+      const caption=document.createElement('figcaption');
+      caption.textContent=label;
+      const media=document.createElement(kind==='video'?'video':'img');
+      if (kind==='video') { media.controls=true; media.playsInline=true; }
+      media.src=url;
+      figure.append(media,caption);
+      wrap.append(figure);
+    };
+    const sourceUrl=source ? (this.source(source) || source.url) : '';
+    if (sourceUrl) add('原作', sourceUrl, this.details(source).kind || source.kind);
+    else wrap.append(Object.assign(document.createElement('p'),{textContent:'找不到原作文件，仍显示这次的结果。'}));
+    add('这次的结果', resultUrl, this.details(item).kind);
+    dialog.querySelector('.mc-media').replaceChildren(wrap);
+    dialog.querySelector('strong').textContent='对照原作与结果';
+    dialog.querySelector('footer').innerHTML=CanvasUI.button('download','download','下载结果',true);
+    dialog.onclose=()=>{
+      wrap.querySelectorAll('video').forEach(video=>video.pause());
+      dialog.querySelector('.mc-media').replaceChildren();
+    };
+    dialog.showModal();
   }
 }

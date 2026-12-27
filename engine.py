@@ -34,7 +34,8 @@ import uuid
 import unicodedata
 
 from cdp import CDP, http_json
-from proxy import HTTPProxyRelay, request_proxy_context
+from proxy import (HTTPProxyRelay, default_egress_proxy, is_loopback_url,
+                   request_proxy_context)
 
 log = logging.getLogger("muse2api")
 
@@ -385,6 +386,7 @@ class _NoRefImageRedirect(urllib.request.HTTPRedirectHandler):
 
 def _open_public_ref_image(url: str):
     """Open one public HTTP(S) URL with DNS rebinding and redirect checks."""
+    proxy = default_egress_proxy()
     for _ in range(11):
         parsed = urllib.parse.urlsplit(url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -403,6 +405,33 @@ def _open_public_ref_image(url: str):
             checked.append(str(ip))
         if not checked:
             raise urllib.error.URLError("参考图域名未解析到地址")
+        if proxy and not is_loopback_url(url):
+            # Keep the public-IP check, then fetch through the default egress.
+            # A proxy failure must not fall back to the host's own address.
+            import requests
+            try:
+                with request_proxy_context(proxy) as proxy_options:
+                    response = requests.get(
+                        url, timeout=20, allow_redirects=False,
+                        headers={"User-Agent": "Mozilla/5.0"},
+                        **proxy_options)
+            except requests.RequestException as exc:
+                raise urllib.error.URLError(
+                    f"参考图经默认出口代理下载失败 ({type(exc).__name__})") from None
+            if response.status_code in (301, 302, 303, 307, 308):
+                location = response.headers.get("Location")
+                response.close()
+                if not location:
+                    raise urllib.error.HTTPError(
+                        url, response.status_code, "redirect missing Location",
+                        response.headers, None)
+                url = urllib.parse.urljoin(url, location)
+                continue
+            if response.status_code >= 400:
+                raise urllib.error.HTTPError(
+                    url, response.status_code, "reference download failed",
+                    response.headers, None)
+            return response
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRefImageRedirect(),
             _RefImageHTTPHandler(checked[0]))
@@ -428,6 +457,7 @@ class MuseEngine:
         self._active_contexts: set[str] = set()
         self._contexts_lock = threading.Lock()
         self._proxy_relays: set[HTTPProxyRelay] = set()
+        self._default_relay: HTTPProxyRelay | None = None
         self._download_dirs: set[str] = set()
         self.proxy_resolver = None
         self._last_http_renew: dict[str, float] = {}
@@ -487,8 +517,23 @@ class MuseEngine:
                 f"--remote-debugging-port={self.cfg.cdp_port}",
                 "--remote-allow-origins=*",
                 f"--user-data-dir={self.cfg.profile_dir}",
-                "about:blank",
             ]
+            default_proxy = default_egress_proxy()
+            if default_proxy:
+                # Process-level fail-closed egress. Account contexts may still
+                # override with their own proxyServer. Loopback CDP stays local.
+                proxy_server = default_proxy["server"]
+                if (default_proxy.get("username") or default_proxy.get("password")
+                        or urllib.parse.urlsplit(default_proxy["server"]).scheme in ("socks5", "socks5h")):
+                    if self._default_relay:
+                        self._default_relay.close()
+                    self._default_relay = HTTPProxyRelay(default_proxy)
+                    proxy_server = self._default_relay.url
+                args.extend([
+                    f"--proxy-server={proxy_server}",
+                    "--proxy-bypass-list=<-loopback>",
+                ])
+            args.append("about:blank")
             # 尝试复用已有健康 CDP
             if not self.proc:
                 try:
@@ -574,6 +619,9 @@ class MuseEngine:
                 self._proxy_relays.clear()
             for relay in relays:
                 relay.close()
+            if self._default_relay:
+                self._default_relay.close()
+                self._default_relay = None
             with self._contexts_lock:
                 download_dirs = list(self._download_dirs)
                 self._download_dirs.clear()
@@ -1211,6 +1259,8 @@ class MuseEngine:
         # A lease snapshots routing; a concurrent config edit must never change its exit.
         proxy = copy.deepcopy(local.proxy_snapshot if hasattr(local, "proxy_snapshot")
                               else resolver(account_id) if resolver and account_id else None)
+        if not proxy:
+            proxy = default_egress_proxy()
         if (self.page is not None
                 and getattr(self._ensure_local(), "proxy_config", None) == proxy
                 and (account_id is None or getattr(self, "current_acc_id", None) == account_id)):
@@ -2729,13 +2779,30 @@ class MuseEngine:
         if img.startswith(("http://", "https://")):
             try:
                 req = urllib.request.Request(img, headers={"User-Agent": "Mozilla/5.0"})
-                response = (urllib.request.urlopen(req, timeout=20)
-                            if self.cfg.ref_image_private_fetch
-                            else _open_public_ref_image(img))
+                if self.cfg.ref_image_private_fetch:
+                    proxy = default_egress_proxy()
+                    if proxy and not is_loopback_url(img):
+                        import requests
+                        with request_proxy_context(proxy) as proxy_options:
+                            response = requests.get(
+                                img, timeout=20, allow_redirects=True,
+                                headers={"User-Agent": "Mozilla/5.0"},
+                                **proxy_options)
+                        declared = response.headers.get("Content-Type")
+                        mime = (declared or "").split(";", 1)[0].strip()
+                        data = response.content[:MAX_REFERENCE_IMAGE_BYTES + 1]
+                        return checked(data, mime, name=urllib.parse.urlsplit(img).path)
+                    response = urllib.request.urlopen(req, timeout=20)
+                else:
+                    response = _open_public_ref_image(img)
                 with response as resp:
                     declared = resp.headers.get("Content-Type")
-                    mime = resp.headers.get_content_type() if declared else ""
-                    data = resp.read(MAX_REFERENCE_IMAGE_BYTES + 1)
+                    if hasattr(resp.headers, "get_content_type"):
+                        mime = resp.headers.get_content_type() if declared else ""
+                    else:
+                        mime = (declared or "").split(";", 1)[0].strip()
+                    data = (resp.read(MAX_REFERENCE_IMAGE_BYTES + 1)
+                            if hasattr(resp, "read") else resp.content[:MAX_REFERENCE_IMAGE_BYTES + 1])
                 return checked(data, mime, name=urllib.parse.urlsplit(img).path)
             except (RefImageSafetyError, MuseGenerationError):
                 raise

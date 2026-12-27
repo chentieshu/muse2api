@@ -190,6 +190,13 @@ class Store:
                    "ok": None, "note": "", "synced_at": None}
             if email:
                 acc["email"] = email
+            try:
+                from proxy import default_egress_proxy
+                proxy = default_egress_proxy()
+            except Exception:  # noqa: BLE001
+                proxy = None
+            if proxy:
+                acc["proxy"] = proxy
             self.accounts.append(acc)
             _write(self.cfg.accounts_file, self.accounts)
             return acc

@@ -610,7 +610,8 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 | `MUSE2API_PUBLIC_BASE` | `空` | 对外 URL 前缀，同时用于识别反向代理后的工作台来源。留空时按请求 Host 校验 |
 | `MUSE2API_CHROMIUM` | `chromium` | 浏览器可执行程序完整路径 |
 | `MUSE2API_CDP_PORT` | `19210` | 内部 CDP 调试通信端口 |
-| `MUSE2API_LOGIN_PROXY` | `空` | 邮箱刷新 Cookie 时的可选登录代理。留空则直连；匹配账号已保存代理时优先使用该账号代理。代理失败不会改直连 |
+| `MUSE2API_DEFAULT_PROXY` | `空` | 默认出口代理。配置后，无账号代理的生成、Cookie 刷新、验证码读取、参考图下载、GitHub 更新和 Chromium 都走该出口；值无效时失败关闭，不回退本机直连。未设置时若存在 `MUSE2API_LOGIN_PROXY`，也用它作为默认出口 |
+| `MUSE2API_LOGIN_PROXY` | `空` | 邮箱刷新 Cookie 时的可选登录代理。留空且未设置默认出口则直连；匹配账号已保存代理时优先使用该账号代理。代理失败不会改直连 |
 | `MUSE2API_COOKIE_REFRESH_TIMEOUT` | `180` | 邮箱登录并等待新验证码的最长秒数 |
 | `MUSE2API_CONCURRENCY` | `2` | 最大并发生成任务数。每个任务使用独立 Chromium 上下文。约 2 GiB 主机最多实际使用 2。设为 1 时生成保持串行 |
 | `MUSE2API_IMAGE_QUEUE` | `32` | 未完成图片任务上限（含排队与生成中）。只限制接纳，不增加浏览器并发 |

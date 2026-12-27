@@ -44,6 +44,10 @@ class Workspace:
             return route.fulfill(json={"tasks": []})
         if path == "/api/media":
             return route.fulfill(json={"media": self.gallery})
+        if path == "/api/canvas":
+            if route.request.method == "PUT":
+                return route.fulfill(json={"ok": True, "savedAt": 1})
+            return route.fulfill(json={"canvas": None})
         if path == "/api/media/print.webp":
             return route.fulfill(content_type="image/webp", body=PRINT.read_bytes())
         if route.request.method == "POST" and path in ("/api/tasks/image", "/api/tasks/video"):

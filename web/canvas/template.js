@@ -105,12 +105,13 @@ function canvasTemplate() {
               <button type="button" data-role="style" title="在提示词中指定视觉风格">风格</button>
             </div>
           </header>
-          <div class="mc-source">
+            <div class="mc-source">
             <div class="mc-ref" hidden>
               <img alt="当前参考图" draggable="false">
               <div><b></b><small>将在提交时作为参考图</small></div>
               ${b('clear','close','移除参考图')}
             </div>
+            <div class="mc-refs" hidden></div>
             <input type="file" hidden accept="image/png,image/jpeg,image/webp"/>
             <div class="mc-import">${b('add','upload','上传图片',true)}<i></i>${b('pick','target','从画布选择',true)}</div>
           </div>

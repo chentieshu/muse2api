@@ -107,7 +107,7 @@ def run():
         playground = (ROOT / "web/js/playground.js").read_text(encoding="utf-8")
         frames = (ROOT / "web/canvas/frames.js").read_text(encoding="utf-8")
         assert "reference_media" in playground and "video_mode" in playground
-        assert "修改图片" in frames and "修改视频" in frames
+        assert "修改图片" in frames and "修改视频" in frames and "续拍" in frames
         print("PASS canvas exposes separate image and video revise actions")
     print("PASS secondary image and video edits")
 

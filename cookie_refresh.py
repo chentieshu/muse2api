@@ -19,7 +19,8 @@ from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import requests
 
-from proxy import normalize_server, request_proxy_context, split_proxy_url
+from proxy import (default_egress_proxy, is_loopback_url, normalize_server,
+                   request_proxy_context, split_proxy_url)
 from store import ESSENTIAL_COOKIES, clean_auth_cookies
 
 log = logging.getLogger("muse2api")
@@ -114,7 +115,13 @@ def parse_proxy_value(value) -> dict | None:
 
 def env_login_proxy() -> dict | None:
     raw = os.environ.get("MUSE2API_LOGIN_PROXY", "").strip()
-    return parse_proxy_value(raw) if raw else None
+    if raw:
+        try:
+            return parse_proxy_value(raw)
+        except CookieRefreshError:
+            # A configured but invalid login proxy must not fall back to direct.
+            return default_egress_proxy()
+    return default_egress_proxy()
 
 
 def resolve_login_proxy(requested, account: dict | None) -> dict | None:
@@ -198,20 +205,32 @@ def detect_code_endpoint(url: str) -> str | None:
 
 
 def fetch_code_snapshot(url: str, timeout: float = 20.0,
-                        session: requests.Session | None = None) -> CodeSnapshot:
+                        session: requests.Session | None = None,
+                        proxy: dict | None = None) -> CodeSnapshot:
     """Read the current verification code without logging the code itself."""
     target = detect_code_endpoint(url) or url
     own = session is None
     sess = session or requests.Session()
+    chosen = proxy if proxy is not None else default_egress_proxy()
     try:
         sess.trust_env = False
-        response = sess.get(
-            target,
-            timeout=timeout,
-            allow_redirects=True,
-            headers={"Accept": "application/json, text/html;q=0.8",
-                     "Cache-Control": "no-store"},
-        )
+        request_kw = {}
+        proxy_cm = None
+        if chosen and not is_loopback_url(target):
+            proxy_cm = request_proxy_context(chosen)
+            request_kw = proxy_cm.__enter__()
+        try:
+            response = sess.get(
+                target,
+                timeout=timeout,
+                allow_redirects=True,
+                headers={"Accept": "application/json, text/html;q=0.8",
+                         "Cache-Control": "no-store"},
+                **request_kw,
+            )
+        finally:
+            if proxy_cm is not None:
+                proxy_cm.__exit__(None, None, None)
         body = response.text or ""
         content_type = (response.headers.get("Content-Type") or "").lower()
         payload = None
@@ -227,7 +246,7 @@ def fetch_code_snapshot(url: str, timeout: float = 20.0,
             return snap
         if target != url:
             # Detected JSON endpoint failed to return JSON; fall back to the original page.
-            return fetch_code_snapshot(url, timeout=timeout, session=sess)
+            return fetch_code_snapshot(url, timeout=timeout, session=sess, proxy=chosen)
         parser = _HTMLText()
         try:
             parser.feed(body)
@@ -242,7 +261,7 @@ def fetch_code_snapshot(url: str, timeout: float = 20.0,
             if found:
                 endpoint = urljoin(url, found.group(1))
         if endpoint and endpoint != target:
-            return fetch_code_snapshot(endpoint, timeout=timeout, session=sess)
+            return fetch_code_snapshot(endpoint, timeout=timeout, session=sess, proxy=chosen)
         codes = PAGE_CODE_RE.findall(text)
         code = codes[0] if codes else ""
         return CodeSnapshot(code=code, status="ok" if code else "waiting", source="html")
@@ -402,7 +421,8 @@ def login_with_email_code(engine, email: str, code_waiter: Callable[[], str],
     """Drive the existing Chromium session through Muse email OTP login."""
     site = getattr(engine.cfg, "site_url", "https://muse.ai/") or "https://muse.ai/"
     engine.start()
-    page = engine._open_page(proxy=proxy) if proxy else engine._open_page()
+    chosen = proxy or default_egress_proxy()
+    page = engine._open_page(proxy=chosen) if chosen else engine._open_page()
     deadline = time.time() + timeout
     try:
         page.send("Page.navigate", {"url": site})
@@ -481,7 +501,8 @@ def refresh_account_cookies(store, engine, email: str, verification_url: str,
     try:
         account = store.find_account_by_email(email)
         chosen_proxy = resolve_login_proxy(proxy, account)
-        fetch = fetch_fn or fetch_code_snapshot
+        fetch = fetch_fn or (
+            lambda url: fetch_code_snapshot(url, proxy=chosen_proxy))
         baseline = fetch(verification_url)
         sent_at = time.time()
 
