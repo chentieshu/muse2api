@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>muse2api · 创作工作台</title>
+<!-- @style canvas/board.css -->
+<!-- @style styles/workspace.css -->
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 36 36">
+    <rect width="36" height="36" fill="#b1a0ff" rx="11"/>
+    <path d="M7 24V12q0-4 4-2l7 9 7-9q4-2 4 2v12h-5v-6l-6 8-6-8v6z" fill="#201934"/>
+  </symbol>
+  <symbol id="canvas" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16m0-10h11"/></symbol>
+  <symbol id="tasks" viewBox="0 0 24 24"><path d="M4 5v5h5M4 10a8 8 0 1 1 .9 6M12 8v5l3 2"/></symbol>
+  <symbol id="library" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 2-2 5 4"/><circle cx="15" cy="9" r="1.6"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="m12 3 8 3v5q0 6-8 10-8-4-8-10V6zM8.5 11.5l2.5 2.5 4.5-5"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></symbol>
+</svg>
+<main id="gate" hidden>
+  <section class="landscape" aria-hidden="true">
+    <svg viewBox="0 0 700 840" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#171835"/><stop offset=".39" stop-color="#655993"/><stop offset=".66" stop-color="#f0a582"/><stop offset="1" stop-color="#222038"/></linearGradient>
+        <linearGradient id="sun" x2=".18" y2="1"><stop stop-color="#fffada"/><stop offset="1" stop-color="#ffb39b"/></linearGradient>
+        <linearGradient id="ridge" x2=".25" y2="1"><stop stop-color="#a896e1"/><stop offset="1" stop-color="#28233f"/></linearGradient>
+        <pattern id="stars" width="173" height="133" patternUnits="userSpaceOnUse"><circle cx="24" cy="96" r=".8" fill="white"/><circle cx="83" cy="12" r=".65" fill="white"/><circle cx="141" cy="63" r="1" fill="#eee"/></pattern>
+      </defs>
+      <rect width="700" height="840" fill="url(#sky)"/>
+      <rect width="700" height="430" fill="url(#stars)" opacity=".68"/>
+      <circle cx="362" cy="390" r="166" fill="url(#sun)"/>
+      <g stroke="#fdf2e1" fill="none" opacity=".5" transform="rotate(-23 362 390)">
+        <ellipse cx="362" cy="390" rx="316" ry="227"/><ellipse cx="362" cy="390" rx="341" ry="242" stroke-dasharray="3 9"/>
+        <circle cx="612" cy="251" r="6" fill="white"/>
+      </g>
+      <path d="M0 520 114 385 225 478 313 364 409 482 500 415 668 478 700 411V840H0" fill="#a77e9e"/>
+      <path d="M0 537 157 418 220 493 320 524 434 425 493 432 553 354 700 512V840H0" fill="url(#ridge)"/>
+      <path d="M0 415 135 475 169 531 265 559 389 506 496 467 527 471 700 363V840H0" fill="#423e74"/>
+      <path d="M0 510Q181 634 337 583T700 455V840H0" fill="#242548"/>
+      <path d="M0 537Q208 555 317 622T700 669V840H0" fill="#151729"/>
+      <path d="M0 667Q274 696 460 617T700 542V840H0" fill="#101222"/>
+      <path d="M295 604q84 9 126 2t102 9q-27-8-99-5t-129-6" fill="#fac9a7"/>
+    </svg>
+    <div class="cover"><span>MUSE2API &nbsp; / &nbsp; STUDIO</span><h1>从一个画面开始。</h1></div>
+  </section>
+  <section class="signin">
+    <form id="auth">
+      <div class="brand"><svg><use href="#mark"/></svg>muse2api</div>
+      <h1 id="greeting">登录工作台</h1>
+      <p id="intro">继续创作图片与视频，查看你的作品。</p>
+      <label>账号<input name="name" required autocomplete="username" placeholder="输入账号" pattern="[a-zA-Z0-9_.\-]{3,48}" maxlength="48" title="3–48 位英文、数字、点、下划线或连字符"></label>
+      <label>密码<input name="password" type="password" required autocomplete="current-password" minlength="10" maxlength="128" placeholder="输入密码"></label>
+      <div id="message" role="alert"></div>
+      <button class="primary" id="enter">登录</button>
+      <button type="button" id="switch">没有账号？申请加入</button>
+    </form>
+  </section>
+</main>
+<div id="app" hidden>
+  <aside>
+    <div class="brand"><svg><use href="#mark"/></svg>muse2api</div>
+    <nav>
+      <button data-view="create"><svg><use href="#canvas"/></svg>创作画布</button>
+      <button data-view="history"><svg><use href="#tasks"/></svg>我的任务<span id="running"></span></button>
+      <button data-view="works"><svg><use href="#library"/></svg>我的作品</button>
+    </nav>
+    <div class="account">
+      <a href="/admin" hidden id="console"><svg><use href="#shield"/></svg>管理后台</a>
+      <button data-view="account" aria-label="个人设置"><svg><use href="#settings"/></svg><span id="identity"></span></button>
+      <button id="logout" title="退出登录" aria-label="退出登录"><svg><use href="#exit"/></svg>退出登录</button>
+    </div>
+  </aside>
+  <main id="desk">
+    <creation-board id="playBoard" dark></creation-board>
+    <section id="history" hidden class="page">
+      <h1>我的任务</h1><div class="filters"><button data-filter="all">全部</button><button data-filter="live">进行中</button><button data-filter="completed">已完成</button><button data-filter="failed">未完成</button></div>
+      <div id="records"></div>
+    </section>
+    <section id="works" hidden class="page">
+      <h1>我的作品</h1><div class="filters"><button data-filter="all">全部</button><button data-filter="image">图片</button><button data-filter="video">视频</button></div>
+      <div id="gallery"></div>
+    </section>
+    <section id="account" hidden class="page">
+      <h1>个人设置</h1>
+      <p id="rights"></p>
+      <form id="passwordForm">
+        <h2>修改密码</h2>
+        <input name="username" hidden autocomplete="username">
+        <label>当前密码<input name="current" type="password" required autocomplete="current-password" maxlength="128"></label>
+        <label>新密码<input name="password" type="password" required autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 位"></label>
+        <button class="primary">修改并重新登录</button>
+      </form>
+    </section>
+  </main>
+</div>
+<dialog id="details"><button class="close" aria-label="关闭">×</button><div id="preview"></div><p></p><div class="actions"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<!-- @script canvas/board.js -->
+<!-- @script js/playground.js -->
+<!-- @script js/workspace.js -->
+</body>
+</html>

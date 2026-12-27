@@ -41,10 +41,10 @@ curl -X POST <span class="s">"BASE/v1/chat/completions"</span> \
 <span class="c"># 返回</span>
 {<span class="k">"created"</span>:1790148495,<span class="k">"data"</span>:[{
   <span class="k">"revised_prompt"</span>:<span class="s">"一只戴宇航头盔的柴犬"</span>,
-  <span class="k">"url"</span>:<span class="s">"http://your-server:18610/v1/media/xxxx.webp"</span>,
+  <span class="k">"url"</span>:<span class="s">"http://your-server:18610/v1/media/xxxx.webp?expires=...&amp;sig=..."</span>,
   <span class="k">"kind"</span>:<span class="s">"image"</span>,<span class="k">"bytes"</span>:23860}]}
 
-<span class="c"># url 是完整绝对地址，可直接给下游渲染 / 下载；/v1/media/* 无需鉴权。</span>
+<span class="c"># 下载链接含签名，有效期 1 小时。请保留完整查询参数。</span>
 <span class="c"># 想要 base64 就传 "response_format":"b64_json"。</span></pre>
 
       <h4>4. 生视频（curl，异步）</h4>
@@ -57,7 +57,7 @@ curl -X POST <span class="s">"BASE/v1/videos"</span> \
 
 <span class="c"># ② 轮询结果</span>
 curl <span class="s">"BASE/v1/videos/task_xxx"</span> -H <span class="s">"Authorization: Bearer $MUSE2API_KEY"</span>
-<span class="c"># → {"status":"succeeded","result":{"url":"/v1/media/xxx.mp4"}}</span></pre>
+<span class="c"># → {"status":"succeeded","result":{"url":"/v1/media/xxx.mp4?expires=...&amp;sig=..."}}</span></pre>
 
       <h4>5. Python（openai SDK 兼容）</h4>
       <pre class="code"><span class="cp" onclick="cp(this)">复制</span><span class="k">from</span> openai <span class="k">import</span> OpenAI
@@ -100,9 +100,8 @@ t = requests.post(<span class="s">"BASE/v1/videos"</span>, json={<span class="s"
 
       <h4>7. 鉴权</h4>
       <div class="hint" style="margin:0" data-i18n="auth-hint">
-        除 <code>/healthz</code>、<code>/readyz</code>、<code>/v1/media/*</code> 外，其余接口均需
-        <code>Authorization: Bearer &lt;API Key&gt;</code>。API Key 在服务器
-        <code>/opt/muse2api/.env</code> 的 <code>MUSE2API_KEY</code> 中配置。
+        模型接口使用 <code>Authorization: Bearer &lt;API Key&gt;</code> 或 <code>x-api-key</code>。
+        API 媒体需要有效的下载签名或模型密钥。工作台和管理后台使用独立的登录会话。
       </div>
 
       <h4>8. 接入各类客户端 / 智能体</h4>

@@ -96,9 +96,9 @@ await run("JSON error.message and error object still handled", async () => {
   await assert.rejects(() => api2("/x"), (e) => e.message === "bad input");
 });
 
-await run("401 branch unchanged", async () => {
+await run("401 requires an owner session", async () => {
   const api = makeApi({ status: 401, text: '{"detail":"Unauthorized"}' });
-  await assert.rejects(() => api("/admin/accounts"), (e) => e.message === "API Key 未填写或填写错误");
+  await assert.rejects(() => api("/admin/accounts"), (e) => e.message === "需要总管理员登录");
 });
 
 await run("success response passthrough unchanged", async () => {
@@ -117,19 +117,19 @@ await run("only authenticated checks can change login state", async () => {
   assert.deepEqual(states, []);
   await assert.rejects(respond(401)("/admin/status"));
   await respond(200)("/admin/accounts");
-  assert.deepEqual(states, [false, true]);
+  assert.deepEqual(states, [false]);
 });
 
-await run("a delayed 401 for a previous key cannot sign out the new key", async () => {
+await run("admin sends same-origin session requests without a model key", async () => {
+  let options;
   const ctx = vm.createContext({
-    KEY: "old",
-    setAuth: () => assert.fail("stale request changed authentication state"),
-    fetch: async () => ({ status: 401, ok: false, text: async () => "{}" }),
+    fetch: async (_, opts) => { options = opts; return {status: 200, ok: true, text: async () => "{}"}; },
   });
   const api = vm.runInContext(body + "\napi", ctx);
-  const pending = api("/admin/status");
-  ctx.KEY = "new";
-  await assert.rejects(pending, /API Key/);
+  await api("/admin/status");
+  assert.equal(options.credentials, "same-origin");
+  assert.equal(options.headers["X-Studio"], "1");
+  assert.equal(options.headers.Authorization, undefined);
 });
 
 console.log("ALL PASS");

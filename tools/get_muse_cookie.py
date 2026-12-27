@@ -15,14 +15,12 @@
     4. 关掉窗口，完事
 
 用法：
-    python get_muse_cookie.py --base http://your-server-ip:18610 --key m2a_xxx
-    python get_muse_cookie.py --base http://your-server-ip:18610 --key m2a_xxx --label acc-01
+    python get_muse_cookie.py --base https://studio.example.com
+    python get_muse_cookie.py --base https://studio.example.com --label acc-01
 
 也可以先用环境变量，省得每次敲：
-    set MUSE2API_BASE=http://your-server-ip:18610     (Windows)
-    set MUSE2API_KEY=m2a_xxx
+    set MUSE2API_BASE=https://studio.example.com     (Windows)
     export MUSE2API_BASE=...                          (macOS / Linux)
-    export MUSE2API_KEY=...
 
 只依赖 Python 标准库（Python 3.8+），不需要 pip install 任何东西。
 """
@@ -293,7 +291,7 @@ def upload(base: str, key: str, label: str, cookies: dict[str, dict]) -> dict:
         "expires": {k: v["expires"] for k, v in cookies.items() if v["expires"] > 0},
     }
     req = urllib.request.Request(
-        base.rstrip("/") + "/admin/accounts",
+        base.rstrip("/") + "/api/import",
         data=json.dumps(payload).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}",
                  "Content-Type": "application/json"},
@@ -320,9 +318,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description="把 muse.ai 的登录 cookie 一键导入 muse2api 账号池")
     ap.add_argument("--base", default=os.environ.get("MUSE2API_BASE", ""),
-                    help="muse2api 地址，如 http://your-server-ip:18610")
-    ap.add_argument("--key", default=os.environ.get("MUSE2API_KEY", ""),
-                    help="API Key（m2a_ 开头）")
+                    help="muse2api 地址，如 https://studio.example.com")
     ap.add_argument("--label", default="", help="账号标签，如 acc-01")
     ap.add_argument("--timeout", type=int, default=300,
                     help="等待登录的最长秒数，默认 300")
@@ -338,11 +334,11 @@ def main() -> int:
     say("=" * 66)
     say()
 
-    if not args.base or not args.key:
+    if not args.base:
         say("✗ 缺少参数。请这样运行：")
-        say("    python get_muse_cookie.py --base https://你的域名 --key m2a_xxx")
+        say("    python get_muse_cookie.py --base https://你的域名")
         say()
-        say("  （这两个值可以在 muse2api 管理页面的「接入信息」里复制）")
+        say("请使用服务地址。")
         return 2
     if not args.label:
         args.label = "muse-" + time.strftime("%m%d-%H%M")
@@ -434,26 +430,21 @@ def main() -> int:
 
         say("正在上传到 muse2api…")
         try:
-            r = upload(args.base, args.key, args.label, got)
+            import getpass
+            token = getpass.getpass("请从管理后台签发一次性导入凭证: ").strip()
+            if not token.startswith("import_"):
+                say("无效的导入凭证")
+                return 6
+            upload(args.base, token, args.label, got)
         except RuntimeError as exc:
             say(f"✗ {exc}")
             say()
-            say("  cookie 已经抓到了，但上传失败。你可以手动复制下面这行，")
-            say("  粘贴到管理页面的「导入账号」输入框：")
-            say()
-            say("  " + "; ".join(f"{k}={v['value']}" for k, v in got.items()))
+            say("请重新签发导入凭证后重试。")
             return 6
 
         say()
         say("=" * 66)
-        say(f"✓ 导入成功！账号标签：{r['added'][0]['label']}")
-        say(f"  账号 ID：{r['added'][0]['id']}")
-        say(f"  共 {r['added'][0]['cookie_count']} 条 cookie")
-        if r.get("warning"):
-            say(f"  ⚠ {r['warning']}")
-        say()
-        say(f"  打开 {args.base.rstrip('/')}/ 就能在账号池里看到它。")
-        say("=" * 66)
+        say("导入成功，请在管理后台测试账号。")
         return 0
 
     finally:

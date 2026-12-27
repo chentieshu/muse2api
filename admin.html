@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>muse2api · 账号池控制台</title>
+<title>muse2api · 工作台管理</title>
 <style>
   :root{
     color-scheme:dark;
@@ -626,6 +626,28 @@
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
   }
+
+.member-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.member-stats div{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--muted)}
+.member-stats b{display:block;font-size:24px;color:var(--text);margin-top:10px}
+.member-scroll{overflow:auto;max-height:48vh;margin-top:12px}
+.member-scroll td{white-space:nowrap}
+#memberRows label{display:inline-flex;gap:5px;align-items:center;margin:4px 10px 4px 0;color:var(--text)}
+#memberRows input{width:auto;margin:0;accent-color:#749cff}
+#memberRows button{margin:2px}
+#tab-users .page-head{justify-content:space-between}
+#tab-users .row input{max-width:340px}
+#userFilter{max-width:160px}
+#resetUser{width:min(400px,94vw)}
+
+:root{--bg:#101017;--panel:#1c1c27;--panel2:#171720;--line:#30303d;--line2:#3e3e50;--text:#f5f4fc;--muted:#adadbe;--accent:#bcabff;--accent2:#7055c9}
+body{background:var(--bg)}
+body>header,.sidebar{background:#15151d}
+nav.tabs button.active{background:#332c49;color:#d7ccff;box-shadow:none;border-color:#534774}
+#tab-users .card{background:var(--panel)}
+.member-stats div{background:#181822}
+.app-content:has(#tab-users.active) #extensionUpgradeNotice{display:none}
+#userSearch{flex:1;min-width:120px;margin:0}
 </style>
 </head>
 <body>
@@ -633,8 +655,8 @@
 <header>
   <div class="hwrap">
     <div class="logo">
-      <span class="dot"></span>muse2api <small>Muse 网页额度 · 反代 API</small>
-      <a href="https://github.com/czg86389-hub/muse2api" target="_blank" id="repoHomeLink" class="pill" style="margin-left:10px;text-decoration:none;color:var(--text);border-color:var(--line2);cursor:pointer" title="打开 GitHub 开源仓库 (https://github.com/czg86389-hub/muse2api)">
+      <span class="dot"></span>muse2api <small>工作台管理</small>
+      <a href="https://github.com/chentieshu/muse2api" target="_blank" id="repoHomeLink" class="pill" style="margin-left:10px;text-decoration:none;color:var(--text);border-color:var(--line2);cursor:pointer" title="打开 GitHub 开源仓库 (https://github.com/chentieshu/muse2api)">
         <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" style="vertical-align:-2px"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
         <b>GitHub 仓库</b>
       </a>
@@ -647,11 +669,8 @@
       <span class="pill" id="pAcc"><span class="led"></span>账号 <b>—</b></span>
       <span class="pill" id="pBr"><span class="led"></span>浏览器 <b>—</b></span>
       <span class="live" id="live"><span class="led"></span>自动刷新</span>
-      <span class="keybox" id="keyBox">
-        <span class="lbl" id="keyLbl">API Key</span>
-        <input id="key" type="password" placeholder="粘贴 API Key" autocomplete="off">
-        <button class="ghost mini" onclick="saveKey()">保存</button>
-      </span>
+      <a href="/" class="pill">返回工作台</a>
+      <button class="ghost mini" id="signOut">退出登录</button>
       <select id="langSel" class="langsel" data-no-i18n onchange="setLang(this.value)" title="Language / 语言">
         <option value="zh">中文</option>
         <option value="en">English</option>
@@ -664,6 +683,7 @@
   <aside class="sidebar">
     <nav class="tabs" aria-label="主导航">
       <div class="nav-group">工作台</div>
+      <button data-t="users"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v2M16 4a4 4 0 0 1 0 7m1 2q5 0 5 7"/></svg><span>用户管理</span></button>
       <button class="active" data-t="pool">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
         <span>账号池</span>
@@ -674,6 +694,10 @@
       </button>
 
       <div class="nav-group">生成与资产</div>
+      <button data-t="play">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="14" y="3" width="7" height="12" rx="2"/><rect x="3" y="14" width="8" height="7" rx="2"/><path d="M14 19h7"/></svg>
+        <span>创作画布</span>
+      </button>
       <button data-t="tasks">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
         <span>任务记录</span>
@@ -684,10 +708,6 @@
       </button>
 
       <div class="nav-group">开发与集成</div>
-      <button data-t="play">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-        <span>接口测试</span>
-      </button>
       <button data-t="docs">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
         <span>接入文档</span>
@@ -723,7 +743,7 @@
     <h3>
       <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path></svg>
       仓库版本检测与更新
-      <a href="https://github.com/czg86389-hub/muse2api" target="_blank" id="repoPanelLink" class="tag" style="color:var(--accent)">czg86389-hub/muse2api ↗</a>
+      <a href="https://github.com/chentieshu/muse2api" target="_blank" id="repoPanelLink" class="tag" style="color:var(--accent)">chentieshu/muse2api ↗</a>
       <span id="repoBadge" class="badge info" style="margin-left:auto">检测中…</span>
     </h3>
     <div class="hint" id="repoStatusDesc" data-i18n="repo-status-desc">正在实时对比本地版本与 GitHub 官方仓库最新版本…（在线升级自动保留 <code>.env</code> 密钥与 <code>data/</code> 账号池及媒体数据）</div>
@@ -731,25 +751,13 @@
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button onclick="upgradeNow()" id="btnRepoPull">⚡ 一键从 GitHub 在线更新并重启</button>
       <button class="ghost" onclick="loadRepoStatus(true)">🔍 立即重新检测更新</button>
-      <a id="repoCommitsLink" href="https://github.com/czg86389-hub/muse2api/commits/main" target="_blank" class="btnlike ghostlike" style="padding:7px 13px;font-size:12.5px">查看 GitHub 完整提交记录 ↗</a>
-    </div>
-  </div>
-
-  <div class="banner" id="authBanner">
-    <span class="ic">🔑</span>
-    <div data-i18n="auth-banner">
-      <b>需要先填入 API Key，页面才能读到数据</b><br>
-      <span style="color:var(--muted)">
-        API Key 是这个服务自己的「访问密码」，用来防止别人白用你的 Muse 账号额度。
-        它<b style="color:var(--text)">不是</b> Muse 的账号密码，是部署时自动生成的一串随机字符。<br>
-        粘贴后自动验证，仅在本页生效。点击「保存」或按回车，下次打开时自动使用。
-      </span>
+      <a id="repoCommitsLink" href="https://github.com/chentieshu/muse2api/commits/main" target="_blank" class="btnlike ghostlike" style="padding:7px 13px;font-size:12.5px">查看 GitHub 完整提交记录 ↗</a>
     </div>
   </div>
 
   <div class="notice-card" id="extensionUpgradeNotice" role="note">
     <span class="notice-ic" aria-hidden="true">⚠️</span>
-    <div class="notice-body" data-i18n="extension-upgrade-notice"><b>重要：请手动升级浏览器插件至 1.0.3</b><br>更新服务不会自动升级已加载的扩展。下载新包，替换原扩展目录文件，再到 <code>chrome://extensions</code> 或 <code>edge://extensions</code> 点击“重新加载”。不同浏览器个人资料需分别升级。<br><a href="/admin/extension">下载扩展 1.0.3</a>；油猴用户请升级脚本至 1.1.2。</div>
+    <div class="notice-body" data-i18n="extension-upgrade-notice"><b>重要：请手动升级浏览器插件至 1.1.0</b><br>更新服务不会自动升级已加载的扩展。下载新包，替换原扩展目录文件，再到 <code>chrome://extensions</code> 或 <code>edge://extensions</code> 点击“重新加载”。不同浏览器个人资料需分别升级。<br><a href="/admin/extension">下载扩展 1.1.0</a>。请使用「获取 Cookie」中的一次性导入凭证。</div>
     <button class="notice-close" type="button" aria-label="关闭提示" onclick="this.parentElement.style.display='none'">×</button>
   </div>
 
@@ -984,9 +992,9 @@
                 </div>
               </div>
               <div style="flex:3">
-                <label>API Key（填进扩展）</label>
+                <label>一次性导入凭证（5 分钟有效）</label>
                 <div class="copyline">
-                  <input type="text" id="exKey" readonly>
+                  <input type="password" id="exKey" readonly><button onclick="issueImport()">签发并复制</button>
                   <button class="ghost mini" onclick="copyExKey()">复制</button>
                 </div>
               </div>
@@ -1065,8 +1073,8 @@
             </div>
           </div>
           <div style="flex:4;min-width:0">
-            <label>② 运行（地址和密钥已帮你填好）</label>
-            <pre class="code" id="cmdBox"><span class="cp" onclick="copyCmd()">复制</span><span id="cmdText">正在生成命令…</span></pre>
+            <label>② 运行后输入一次性导入凭证</label>
+            <button onclick="issueImport()">签发并复制导入凭证</button><pre class="code" id="cmdBox"><span class="cp" onclick="copyCmd()">复制</span><span id="cmdText">正在生成命令…</span></pre>
           </div>
         </div>
         <div class="hint" style="margin-top:8px;margin-bottom:0">
@@ -1263,36 +1271,29 @@
     </div>
   </section>
 
-  <!-- ==================== 接口测试 ==================== -->
-  <section class="tab" id="tab-play">
-    <div class="card">
-      <h3>在线生图测试 <span class="tag">POST /v1/images/generations</span></h3>
-      <div class="hint">真实调用 muse.ai 生成，图片约 10–30 秒返回。</div>
-      <div class="row">
-        <div style="flex:3"><label>提示词</label>
-          <input type="text" id="imgPrompt" value="一只戴宇航头盔的柴犬，赛博朋克风格，霓虹灯背景"></div>
-        <div style="max-width:140px"><label>比例</label>
-          <select id="imgSize"><option>1:1</option><option>16:9</option><option>9:16</option><option>4:3</option><option>3:4</option></select></div>
-      </div>
-      <div style="margin-top:12px"><button class="primary-lg" id="imgBtn" onclick="runImage()">开始生成图片</button></div>
-      <div class="result" id="imgRes"></div>
-    </div>
-
-    <div class="card">
-      <h3>在线生视频测试 <span class="tag">POST /v1/videos</span></h3>
-      <div class="hint">异步任务，一般 60–120 秒完成，页面会自动轮询进度。</div>
-      <div class="row">
-        <div style="flex:3"><label>提示词</label>
-          <input type="text" id="vidPrompt" value="一只橙色小猫在草地上慢慢走动，阳光明媚"></div>
-        <div style="max-width:110px"><label>时长(秒)</label>
-          <input type="number" id="vidDur" value="5" min="1" max="30"></div>
-        <div style="max-width:140px"><label>比例</label>
-          <select id="vidSize"><option>16:9</option><option>9:16</option><option>1:1</option></select></div>
-      </div>
-      <div style="margin-top:12px"><button class="primary-lg" id="vidBtn" onclick="runVideo()">开始生成视频</button></div>
-      <div class="result" id="vidRes"></div>
-    </div>
-  </section>
+<section class="tab" id="tab-users">
+  <div class="page-head"><div><h1>用户管理</h1><p class="page-sub">审批账号，分别授权图片和视频生成。</p></div>
+    <button class="ghost" onclick="loadUsers()">刷新</button>
+  </div>
+  <div class="member-stats" id="memberStats"></div>
+  <div class="card">
+    <div class="row"><input id="userSearch" type="text" placeholder="搜索账号" aria-label="搜索账号">
+      <select id="userFilter" aria-label="账号状态"><option value="">全部状态</option>
+        <option value="pending">待审批</option><option value="approved">已批准</option>
+        <option value="disabled">已停用</option><option value="rejected">已拒绝</option></select></div>
+    <div class="member-scroll"><table><thead><tr><th>账号</th><th>状态</th><th>生成权限</th><th>提交 / 成功 / 失败</th><th>操作</th></tr></thead><tbody id="memberRows"></tbody></table></div>
+  </div>
+  <div class="card"><h3>操作日志</h3><div class="member-scroll"><table><thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th></tr></thead><tbody id="auditRows"></tbody></table></div></div>
+  <dialog class="media-dialog" id="resetUser">
+    <form id="resetForm">
+      <h3></h3>
+      <label>新密码<input type="password" name="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位"></label>
+      <p class="hint">修改后该用户的所有登录会话将失效。</p>
+      <button type="button" class="ghost" onclick="$('resetUser').close()">取消</button>
+      <button type="submit">确认重置</button>
+    </form>
+  </dialog>
+</section>
 
   <!-- ==================== 接入文档 ==================== -->
   <section class="tab" id="tab-docs">
@@ -1337,10 +1338,10 @@ curl -X POST <span class="s">"BASE/v1/chat/completions"</span> \
 <span class="c"># 返回</span>
 {<span class="k">"created"</span>:1790148495,<span class="k">"data"</span>:[{
   <span class="k">"revised_prompt"</span>:<span class="s">"一只戴宇航头盔的柴犬"</span>,
-  <span class="k">"url"</span>:<span class="s">"http://your-server:18610/v1/media/xxxx.webp"</span>,
+  <span class="k">"url"</span>:<span class="s">"http://your-server:18610/v1/media/xxxx.webp?expires=...&amp;sig=..."</span>,
   <span class="k">"kind"</span>:<span class="s">"image"</span>,<span class="k">"bytes"</span>:23860}]}
 
-<span class="c"># url 是完整绝对地址，可直接给下游渲染 / 下载；/v1/media/* 无需鉴权。</span>
+<span class="c"># 下载链接含签名，有效期 1 小时。请保留完整查询参数。</span>
 <span class="c"># 想要 base64 就传 "response_format":"b64_json"。</span></pre>
 
       <h4>4. 生视频（curl，异步）</h4>
@@ -1353,7 +1354,7 @@ curl -X POST <span class="s">"BASE/v1/videos"</span> \
 
 <span class="c"># ② 轮询结果</span>
 curl <span class="s">"BASE/v1/videos/task_xxx"</span> -H <span class="s">"Authorization: Bearer $MUSE2API_KEY"</span>
-<span class="c"># → {"status":"succeeded","result":{"url":"/v1/media/xxx.mp4"}}</span></pre>
+<span class="c"># → {"status":"succeeded","result":{"url":"/v1/media/xxx.mp4?expires=...&amp;sig=..."}}</span></pre>
 
       <h4>5. Python（openai SDK 兼容）</h4>
       <pre class="code"><span class="cp" onclick="cp(this)">复制</span><span class="k">from</span> openai <span class="k">import</span> OpenAI
@@ -1396,9 +1397,8 @@ t = requests.post(<span class="s">"BASE/v1/videos"</span>, json={<span class="s"
 
       <h4>7. 鉴权</h4>
       <div class="hint" style="margin:0" data-i18n="auth-hint">
-        除 <code>/healthz</code>、<code>/readyz</code>、<code>/v1/media/*</code> 外，其余接口均需
-        <code>Authorization: Bearer &lt;API Key&gt;</code>。API Key 在服务器
-        <code>/opt/muse2api/.env</code> 的 <code>MUSE2API_KEY</code> 中配置。
+        模型接口使用 <code>Authorization: Bearer &lt;API Key&gt;</code> 或 <code>x-api-key</code>。
+        API 媒体需要有效的下载签名或模型密钥。工作台和管理后台使用独立的登录会话。
       </div>
 
       <h4>8. 接入各类客户端 / 智能体</h4>
@@ -1514,7 +1514,7 @@ t = requests.post(<span class="s">"BASE/v1/videos"</span>, json={<span class="s"
 </main>
 
 <footer style="max-width:1280px;margin:18px auto 32px;padding:12px 24px;text-align:center;color:var(--muted);font-size:12px;border-top:1px solid var(--line)">
-  <span>开源仓库：<a href="https://github.com/czg86389-hub/muse2api" target="_blank" style="color:var(--acc);text-decoration:none">GitHub · muse2api</a></span>
+  <span>开源仓库：<a href="https://github.com/chentieshu/muse2api" target="_blank" style="color:var(--acc);text-decoration:none">GitHub · muse2api</a></span>
 </footer>
   </div>
 </div>
@@ -1574,6 +1574,10 @@ function setLang(v){
 }
 /* 整句：中文 → 英文 */
 const I18N_EN = {
+  "用户管理":"Members", "返回工作台":"Workspace", "退出登录":"Sign out",
+  "一次性导入凭证（5 分钟有效）":"Single use import ticket (5 minutes)",
+  "签发并复制":"Issue and copy", "签发并复制导入凭证":"Issue and copy import ticket",
+  "② 运行后输入一次性导入凭证":"② Run, then enter a one-time import ticket",
   "排队与生成时限": "Queue and generation timeouts",
   "排队不占用生成时限。任务获得并发槽位和账号后开始计算生成时间；重试时等待账号也不计入。": "Queue time does not consume the generation budget. Execution starts after acquiring a slot and account; retry account waits are excluded too.",
   "独立排队时限（秒，0 为不限）": "Separate queue timeout (seconds; 0 = unlimited)",
@@ -1636,7 +1640,7 @@ const I18N_EN = {
   "账号或任务正在使用中，请稍后重试 (HTTP 409)": "The account or task is busy; retry later (HTTP 409)",
   "muse2api · 账号池控制台": "muse2api · Account Pool Console",
   "Muse 网页额度 · 反代 API": "Muse web quota · Reverse-proxy API",
-  "打开 GitHub 开源仓库 (https://github.com/czg86389-hub/muse2api)": "Open the GitHub repository (https://github.com/czg86389-hub/muse2api)",
+  "打开 GitHub 开源仓库 (https://github.com/chentieshu/muse2api)": "Open the GitHub repository (https://github.com/chentieshu/muse2api)",
   "GitHub 仓库": "GitHub repo",
   "查看官方仓库最新版本状态与更新通知": "View the latest version status and update notices from the official repository",
   "版本检测": "Version check",
@@ -1664,7 +1668,7 @@ const I18N_EN = {
   "获取 Cookie": "Get Cookies",
   "任务记录": "Tasks",
   "媒体库": "Media Library",
-  "接口测试": "API Playground",
+  "创作画布": "Canvas",
   "接入文档": "Integration Docs",
   "系统设置": "Settings",
   "管理 Muse 账号、Cookie、额度与运行状态。": "Manage Muse accounts, cookies, quotas, and health status.",
@@ -1741,7 +1745,9 @@ const I18N_EN = {
   "以 Chrome 为例（Edge / Brave / 360 极速 等 Chromium 内核浏览器步骤类似）：": "Using Chrome as an example (Edge / Brave / 360 and other Chromium-based browsers are similar):",
   "登录 muse.ai，然后点扩展图标导入": "Log in to muse.ai, then click the extension icon to import",
   "BASE URL（填进扩展）": "BASE URL (enter in the extension)",
-  "API Key（填进扩展）": "API Key (enter in the extension)",
+  "一次性导入凭证（5 分钟有效）": "One-time import ticket (valid for 5 minutes)",
+  "签发并复制": "Issue and copy",
+  "签发并复制导入凭证": "Issue and copy import ticket",
   "方式二：手动复制": "Option 2: Copy manually",
   "零安装 · 兜底": "No install · Fallback",
   "方式三：粘贴导入 / 本机脚本": "Option 3: Paste to import / local script",
@@ -1751,7 +1757,7 @@ const I18N_EN = {
   "例如 acc-01": "e.g. acc-01",
   "① 下载脚本": "① Download the script",
   "查看源码": "View source",
-  "② 运行（地址和密钥已帮你填好）": "② Run it (address and key are pre-filled)",
+  "② 运行后输入一次性导入凭证": "② Enter a one-time import ticket when prompted",
   "正在生成命令…": "Generating command…",
   "③ 在弹出的浏览器窗口里登录 muse.ai → 脚本自动抓取并上传 → 自动关窗。": "③ Log in to muse.ai in the browser window that opens → the script captures and uploads the cookies → the window closes automatically.",
   "Cookie 有效期说明": "Cookie lifetime",
@@ -1803,7 +1809,7 @@ const I18N_EN = {
   "'{\"prompt\":\"一只戴宇航头盔的柴犬\",\"size\":\"1:1\",\"response_format\":\"url\"}'": "'{\"prompt\":\"A Shiba Inu wearing a space helmet\",\"size\":\"1:1\",\"response_format\":\"url\"}'",
   "# 返回": "# Response",
   "\"一只戴宇航头盔的柴犬\"": "\"A Shiba Inu wearing a space helmet\"",
-  "# url 是完整绝对地址，可直接给下游渲染 / 下载；/v1/media/* 无需鉴权。": "# url is a full absolute address that downstream apps can render / download directly; /v1/media/* needs no auth.",
+  "# 下载链接含签名，有效期 1 小时。请保留完整查询参数。": "# Keep all query parameters. Download links expire in one hour.",
   "# 想要 base64 就传 \"response_format\":\"b64_json\"。": "# For base64, pass \"response_format\":\"b64_json\".",
   "4. 生视频（curl，异步）": "4. Video generation (curl, async)",
   "# ① 创建任务": "# ① Create the task",
@@ -1854,13 +1860,9 @@ const I18N_EN = {
   "一只橙色小猫在草地上慢慢走动，阳光明媚": "An orange kitten slowly walking on the grass on a sunny day",
   "✓ 已登录": "✓ Logged in",
   "API Key 无效": "Invalid API Key",
-  "已验证，仅本页有效。点击「保存」可记住密钥": "Verified for this page. Click Save to remember the key.",
   "密钥无效，请检查粘贴的内容": "Invalid key. Check the pasted value.",
   "无法验证密钥，请稍后重试": "Unable to verify the key. Please try again.",
-  "本页已登录，浏览器未能保存密钥": "Signed in for this page. Your browser could not save the key.",
   "API Key 必填": "API Key required",
-  "已清除 API Key": "API Key cleared",
-  "API Key 已保存到本机浏览器，下次打开自动带上": "API Key saved in this browser; it will be used automatically next time",
   "API Key 未填写或填写错误": "API Key is missing or incorrect",
   "请求参数有误 (HTTP 400)，请检查输入内容": "Invalid request parameters (HTTP 400); please check your input",
   "服务器拒绝了该请求 (HTTP 403)，请确认登录状态与访问权限": "The server rejected the request (HTTP 403); please check your login state and permissions",
@@ -1877,7 +1879,6 @@ const I18N_EN = {
   "已复制到剪贴板": "Copied to clipboard",
   "没有可复制的内容": "Nothing to copy",
   "复制失败，请手动选中复制": "Copy failed; please select and copy manually",
-  "（先在右上角填入 API Key，这里会生成完整命令）": "(Enter the API Key in the top-right corner first; the full command will be generated here)",
   "隐藏": "Hide",
   "读取中…": "Loading…",
   "（扩展目录为空，请检查部署）": "(Extension folder is empty; please check the deployment)",
@@ -1911,7 +1912,6 @@ const I18N_EN = {
   "已解除该账号的视频冷却": "Video cooldown cleared for this account",
   "近24小时滚动视频完成数": "Completed videos in rolling 24h window",
   "删除": "Delete",
-  "🔑 请先在右上角填入 API Key 并点「保存」": "🔑 Enter the API Key in the top-right corner and click \"Save\" first",
   "请先粘贴 Cookie": "Please paste a cookie first",
   "正在真实打开 muse.ai 校验会话…": "Opening muse.ai to verify the session…",
   "正在为该账号执行会话静默续期…": "Silently renewing the session for this account…",
@@ -1965,7 +1965,7 @@ const I18N_EN = {
   "🔔 检测到新版本更新！": "🔔 A new version is available!",
   "✓ 当前已是官方仓库最新版本": "✓ You are on the latest version of the official repository",
   "待鉴权": "Awaiting auth",
-  "确定立即从 GitHub 官方仓库 (czg86389-hub/muse2api) 拉取最新代码并自动重启服务吗？\n\n（注：本地 .env 密钥、账号池 Cookie 和已生成的媒体文件均会自动保留，不受任何影响）": "Pull the latest code from the official GitHub repository (czg86389-hub/muse2api) and restart the service now?\n\n(Note: your local .env keys, account pool cookies and generated media files are preserved automatically and will not be affected)",
+  "确定立即从 GitHub 官方仓库 (chentieshu/muse2api) 拉取最新代码并自动重启服务吗？\n\n（注：本地 .env 密钥、账号池 Cookie 和已生成的媒体文件均会自动保留，不受任何影响）": "Pull the latest code from the official GitHub repository (chentieshu/muse2api) and restart the service now?\n\n(Note: your local .env keys, account pool cookies and generated media files are preserved automatically and will not be affected)",
   "正在在线更新…": "Updating…",
   "更新完成": "Update complete",
   "正常": "OK",
@@ -2039,9 +2039,8 @@ const I18N_EN = {
 };
 /* 含富文本的块：data-i18n="key" → 英文 innerHTML（须保留原有子元素的 id/class/属性） */
 const I18N_EN_HTML = {
-  "extension-upgrade-notice": "<b>Important: manually upgrade the extension to 1.0.3</b><br>Updating the service does not update unpacked extensions. Replace files in the original folder and click Reload at <code>chrome://extensions</code> or <code>edge://extensions</code>, separately for each browser profile.<br><a href=\"/admin/extension\">Download extension 1.0.3</a>; upgrade the userscript to 1.1.2.",
+  "extension-upgrade-notice": "<b>Important: manually upgrade the extension to 1.1.0</b><br>Updating the service does not update unpacked extensions. Replace files in the original folder and click Reload at <code>chrome://extensions</code> or <code>edge://extensions</code>, separately for each browser profile.<br><a href=\"/admin/extension\">Download extension 1.1.0</a>; upgrade the userscript to 1.1.2.",
   "repo-status-desc": "Comparing your local version with the latest version in the official GitHub repository… (online upgrades keep your <code>.env</code> keys and the <code>data/</code> Account Pool and media data)",
-  "auth-banner": "\n      <b>Enter your API Key first so the page can load data</b><br>\n      <span style=\"color:var(--muted)\">\n        The API Key is this service's own \"access password\". It stops other people from using your Muse account quota.\n        It is <b style=\"color:var(--text)\">not</b> your Muse password. It is a random string generated at deploy time.<br>\n        Paste to verify and use the key on this page. Click Save or press Enter to remember it in this browser.\n      </span>\n    ",
   "model-names-hint": "\n        Model names: <code>muse-spark</code> (chat/code), <code>muse-image</code> (images), <code>muse-video</code> (videos).\n        See the \"Integration Docs\" tab for full examples.\n      ",
   "add-account-hint": "\n        Copy the <b>muse.ai</b> cookie string from your browser and paste it here. Required cookies:\n        <code>hatch_sess</code>. <code>hatch_vml</code> is an optional workspace token and does not block import.\n        For batch import, put one account per line in the format <code>label | cookie string</code> (label is optional).\n      ",
   "keepalive-hint": "The system runs <b>a dual-layer silent keep-alive every 15 minutes (48h VM lease + One-Tap 30d/90d auto session renewal)</b> and <b>fair multi-account rotation (LRU)</b>. \"Test\" actually opens muse.ai to verify the session.",
@@ -2057,7 +2056,7 @@ const I18N_EN_HTML = {
   "lifetime-hint": "Session validity is determined by upstream authentication. hatch_vml is an optional workspace token that may be absent or reissued; its absence or expiry alone does not prove the login is invalid. Test the account after import. Log in and import again when the upstream returns HTTP 401.",
   "docs-intro": "\n        The API follows the OpenAI style; downstream projects only need to change <code>base_url</code> and <code>api_key</code>.\n        <br>BASE URL: <code id=\"dBase\">—</code>\n      ",
   "models-hint": "\n        These three are the real capabilities of the Muse family: <b>Muse Spark</b> (language / code), <b>Muse Image</b> (images),\n        <b>Muse Video</b> (videos). The muse.ai web app is an auto-routing agent with no model picker in the UI,\n        so the <code>model</code> field is only for downstream compatibility: common names like <code>gpt-4o</code>,\n        <code>claude-sonnet-4</code> and <code>dall-e-3</code> are mapped to the matching capability automatically.\n      ",
-  "auth-hint": "\n        Except for <code>/healthz</code>, <code>/readyz</code> and <code>/v1/media/*</code>, all endpoints require\n        <code>Authorization: Bearer &lt;API Key&gt;</code>. The API Key is configured in\n        <code>MUSE2API_KEY</code> in <code>/opt/muse2api/.env</code> on the server.\n      ",
+  "auth-hint": "Model endpoints accept a bearer token or x-api-key. API media requires a valid download signature or model key. The studio and admin console use a separate login session.",
   "model-alias-hint": "\n        <b>Any model name works</b>: common names (<code>gpt-4o</code>, <code>gpt-5</code>,\n        <code>claude-sonnet-4</code>, <code>deepseek-chat</code>, <code>gemini-2.5-pro</code>, etc.)\n        are mapped to the matching capability automatically; unknown names are passed through unchanged. muse.ai routes automatically anyway,\n        so the result is the same.\n      ",
   "tool-calls-hint": "\n        <b>About the \"tool calling\" limitation (important, tested):</b><br>\n        The muse.ai web assistant has an explicit alignment policy that refuses to \"output fake tool-call JSON\". Its actual reply in testing was\n        \"I won't output 'fake tool calls' in this JSON format — I don't have a get_weather tool.\"\n        Three prompt protocols with different wording and placement were tried, and all failed.<br>\n        So: <b>autonomous agent modes</b> that depend on <code>tool_calls</code> (reading/writing files, running commands, etc.) can't be supported;\n        but all <b>Q&amp;A-style</b> usage (chat, coding, explaining, translating, summarizing, images, videos) <b>works fully</b>.<br>\n        If a client sends a <code>tools</code> field anyway, the API won't error: it ignores the tool declarations and answers as a normal chat.\n      ",
   "col-enabled": "Enabled",
@@ -2248,68 +2247,16 @@ if (LANG === 'en') {
 
 /* ================= 基础 ================= */
 const $ = id => document.getElementById(id);
-const KEY_STORE = 'muse2api_key';
-let KEY = localStorage.getItem(KEY_STORE) || new URLSearchParams(location.search).get('key') || '';
-$('key').value = KEY;
+try { localStorage.removeItem('muse2api_key'); } catch {}
+if (location.search) history.replaceState(null, '', '/admin');
+if (location.hash==='#canvas') location.replace('/#canvas');
 $('dBase').textContent = location.origin + '/v1';
-
-/* 登录状态：控制提示条和 Key 输入框高亮 */
-let authOK = null;
+let authOK = true;
 function setAuth(ok){
-  if (authOK === ok) return;
-  authOK = ok;
-  $('authBanner').classList.toggle('show', !ok);
-  $('keyBox').classList.toggle('ok', ok);
-  $('keyBox').classList.toggle('miss', !ok);
-  $('keyLbl').textContent = ok ? '✓ 已登录' : KEY ? 'API Key 无效' : 'API Key 必填';
+  authOK=ok;
+  if (!ok) location.replace('/');
 }
-
-let keyAttempt = 0;
-$('key').addEventListener('input', event => {
-  ++keyAttempt; // Ignore pending validation if the user edits the field.
-  if (event.inputType === 'insertFromPaste' && event.target.value.trim()) saveKey(false);
-});
-$('key').addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.isComposing) saveKey();
-});
-
-async function saveKey(remember = true){
-  const candidate = $('key').value.trim();
-  const attempt = ++keyAttempt;
-  if (!candidate){
-    KEY = '';
-    localStorage.removeItem(KEY_STORE);
-    authOK = null;
-    setAuth(false);
-    toast('已清除 API Key', 'warn');
-    return;
-  }
-  // Validate before replacing a working key or writing to browser storage.
-  try {
-    const r = await fetch('/admin/status', {headers:{Authorization:'Bearer ' + candidate}});
-    if (attempt !== keyAttempt) return;
-    if (r.status === 401){
-      $('key').value = KEY;
-      return toast('密钥无效，请检查粘贴的内容', 'bad');
-    }
-    if (!r.ok || typeof (await r.json()).browser_running !== 'boolean') throw new Error();
-  } catch (e) {
-    if (attempt === keyAttempt) toast('无法验证密钥，请稍后重试', 'warn');
-    return;
-  }
-  if (attempt !== keyAttempt) return;
-  KEY = candidate;
-  setAuth(true);
-  if (remember){
-    try {
-      localStorage.setItem(KEY_STORE, KEY);
-      toast('API Key 已保存到本机浏览器，下次打开自动带上', 'ok');
-    } catch (e) { toast('本页已登录，浏览器未能保存密钥', 'warn'); }
-  } else {
-    toast('已验证，仅本页有效。点击「保存」可记住密钥', 'ok');
-  }
-  refreshAll();
-}
+$('signOut').onclick = () => api('/api/auth/logout',{method:'POST'}).then(()=>location.replace('/')).catch(e=>toast(e.message,'bad'));
 
 function toast(msg, kind){
   const d = document.createElement('div');
@@ -2322,20 +2269,14 @@ function toast(msg, kind){
 
 async function api(path, opts){
   opts = opts || {};
-  opts.headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
-  const requestKey = KEY;
-  const checksAuth = ['/admin/status', '/admin/accounts', '/admin/apikey'].includes(path);
-  if (requestKey) opts.headers['Authorization'] = 'Bearer ' + requestKey;
+  opts.headers = Object.assign({'Content-Type':'application/json', 'X-Studio':'1'}, opts.headers || {});
+  opts.credentials = 'same-origin';
   const r = await fetch(path, opts);
   const txt = await r.text();
   let data; try { data = JSON.parse(txt); } catch(e){ data = null; }
-  // Public update checks, proxy errors and responses for previous keys cannot prove login.
-  if (checksAuth && requestKey === KEY){
-    if (r.status === 401) setAuth(false);
-    else if (r.ok && data) setAuth(true);
-  }
-  if (r.status === 401){
-    throw new Error('API Key 未填写或填写错误');
+  if (r.status===401 || r.status===403) {
+    if (path==='/admin/status' || path==='/admin/accounts') setAuth(false);
+    throw Object.assign(new Error('需要总管理员登录'), {status:r.status});
   }
   if (!r.ok) {
     let msg = '';
@@ -2361,7 +2302,7 @@ async function api(path, opts){
       };
       msg = statusHints[r.status] || ('服务返回了无法解析的响应 (HTTP ' + r.status + ')，请稍后重试或查看服务器日志');
     }
-    throw new Error(msg || ('HTTP ' + r.status));
+    throw Object.assign(new Error(msg || ('HTTP ' + r.status)), {status:r.status});
   }
   return data;
 }
@@ -2416,6 +2357,9 @@ function setCookieOpt(opt){
 }
 document.querySelectorAll('nav.tabs button').forEach(b => {
   b.onclick = () => {
+    if (b.dataset.t==='play') { location.assign('/#canvas'); return; }
+    if (b.dataset.t==='users') loadUsers();
+    if (b.dataset.t==='settings') loadApikey();
     closeMediaPreview();
     document.querySelectorAll('nav.tabs button').forEach(x => x.classList.remove('active'));
     document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
@@ -2423,7 +2367,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => {
     $('tab-' + b.dataset.t).classList.add('active');
     if (b.dataset.t === 'tasks') loadTasks();
     if (b.dataset.t === 'media') loadMedia();
-    if (b.dataset.t === 'cookie') $('cmdText').textContent = buildCmd($('inBase').value);
+    if (b.dataset.t === 'cookie') {fillExtFields(location.origin); $('cmdText').textContent = buildCmd();}
   };
 });
 (() => {
@@ -2450,7 +2394,7 @@ async function loadApikey(){
   }catch(e){
     $('inBase').value = location.origin + '/v1';
     fillExtFields(location.origin);
-    $('cmdText').textContent = '（先在右上角填入 API Key，这里会生成完整命令）';
+    $('cmdText').textContent = buildCmd();
   }
 }
 
@@ -2466,7 +2410,7 @@ function toggleKey(){ keyShown = !keyShown; renderKey(); }
 
 function buildCmd(baseUrl){
   const root = (baseUrl || location.origin).replace(/\/v1\/?$/, '').replace(/\/+$/, '');
-  return `python get_muse_cookie.py --base ${root} --key ${realKey || '你的API_KEY'} --label muse-01`;
+  return `python get_muse_cookie.py --base ${root} --label muse-01`;
 }
 
 async function copyText(v){
@@ -2488,12 +2432,19 @@ async function copyKey(){ await copyText(realKey); }
 async function copyCmd(){ await copyText($('cmdText').textContent); }
 async function copyExKey(){ await copyText($('exKey').value); }
 
-/* 扩展方案：把 BASE URL / API Key 填进页面上的复制框 */
+/* Import tickets are independent of the model API key. */
 function fillExtFields(baseUrl){
   const root = (baseUrl || location.origin)
     .replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
   if ($('exBase')) $('exBase').value = root;
-  if ($('exKey')) $('exKey').value = realKey || '';
+}
+async function issueImport(){
+  try {
+    const {ticket} = await api('/admin/import-ticket',{method:'POST'});
+    $('exKey').value = ticket;
+    await copyText(ticket);
+    setTimeout(()=>{ if ($('exKey').value===ticket) $('exKey').value=''; },300000);
+  } catch (e) { toast(e.message,'bad'); }
 }
 async function loadExtFiles(){
   const el = $('extFiles');
@@ -2515,10 +2466,6 @@ async function rotateKey(){
   try{
     const d = await api('/admin/apikey/rotate', {method:'POST'});
     realKey = d.api_key;
-    ++keyAttempt;
-    KEY = d.api_key;
-    localStorage.setItem(KEY_STORE, KEY);
-    $('key').value = KEY;
     keyShown = true; renderKey();
     $('cmdText').textContent = buildCmd($('inBase').value);
     toast('已生成新 Key 并立即生效，本页已自动更新', 'ok');
@@ -2696,7 +2643,7 @@ async function loadPool(){
     }).join('');
   }catch(e){
     $('poolBody').innerHTML = authOK === false
-      ? '<tr><td colspan="10" class="empty">🔑 请先在右上角填入 API Key 并点「保存」</td></tr>'
+      ? '<tr><td colspan="10" class="empty">🔑 请重新登录总管理员账号</td></tr>'
       : `<tr><td colspan="10" class="empty">加载失败：${esc(e.message)}</td></tr>`;
   }
 }
@@ -3364,81 +3311,86 @@ async function loadMedia(){
   }catch(e){ $('mediaGrid').innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; }
 }
 
-/* ================= 在线测试 ================= */
-async function runImage(){
-  const btn = $('imgBtn'), box = $('imgRes');
-  const prompt = $('imgPrompt').value.trim();
-  if (!prompt) return toast('请输入提示词', 'warn');
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>生成中…';
-  box.className = 'result show';
-  box.innerHTML = '<span class="spin"></span>正在提交图片任务，生成期间会持续查询状态…';
-  const t0 = Date.now();
-  try{
-    let r = await api('/v1/images/tasks', {method:'POST',
-      body: JSON.stringify({prompt, size: $('imgSize').value, timeout:600})});
-    const taskId = r.id;
-    const deadline = Date.now() + 15 * 60 * 1000;
-    let failures = 0;
-    while (r.status !== 'completed') {
-      if (Date.now() >= deadline) throw new Error('等待超过 15 分钟，请在任务记录查看结果，勿重复提交');
-      if (r.status === 'failed') throw new Error(r.error || '图片生成失败');
-      box.textContent = `任务 ${taskId} · ${r.status} · 已等待 ${Math.floor((Date.now()-t0)/1000)} 秒`;
-      await new Promise(resolve => setTimeout(resolve, 3000));
-      try {
-        r = await api('/v1/images/tasks/' + encodeURIComponent(taskId));
-        failures = 0;
-      } catch (e) {
-        if (++failures >= 6) throw new Error('状态查询暂时失败，请在任务记录查看，勿重复提交');
-      }
-    }
-    const it = r.data[0];
-    box.innerHTML = `<b style="color:var(--ok)">✓ 生成成功</b>
-      <span class="mono" style="color:var(--muted);margin-left:10px">${((Date.now()-t0)/1000).toFixed(1)}s · ${fmtBytes(it.bytes)}</span>
-      <img src="${esc(it.url)}" alt="">
-      <pre class="out">${esc(JSON.stringify(r, null, 2))}</pre>`;
-    loadMedia();
-  }catch(e){
-    box.innerHTML = `<b style="color:var(--bad)">✗ 生成失败</b><pre class="out">${esc(e.message)}</pre>`;
-  }finally{ btn.disabled = false; btn.textContent = '开始生成图片'; }
-}
-
-async function runVideo(){
-  const btn = $('vidBtn'), box = $('vidRes');
-  const prompt = $('vidPrompt').value.trim();
-  if (!prompt) return toast('请输入提示词', 'warn');
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>生成中…';
-  box.className = 'result show';
-  box.innerHTML = '<span class="spin"></span>正在创建视频任务…';
-  const t0 = Date.now();
-  try{
-    const t = await api('/v1/videos', {method:'POST', body: JSON.stringify({
-      prompt, duration: parseInt($('vidDur').value) || 5, size: $('vidSize').value})});
-    const tick = async () => {
-      const s = await api('/v1/videos/' + t.id);
-      const el = ((Date.now()-t0)/1000).toFixed(0);
-      if (s.status === 'succeeded' || s.status === 'completed'){
-        const vurl = (s.result && s.result.url) || s.url || '';
-        const vbytes = (s.result && s.result.bytes) || 0;
-        box.innerHTML = `<b style="color:var(--ok)">✓ 生成成功</b>
-          <span class="mono" style="color:var(--muted);margin-left:10px">${el}s · ${fmtBytes(vbytes)}</span>
-          <video src="${esc(vurl)}" controls playsinline></video>
-          <pre class="out">${esc(JSON.stringify(s, null, 2))}</pre>`;
-        btn.disabled = false; btn.textContent = '开始生成视频';
-        loadMedia(); loadTasks();
-      }else if (s.status === 'failed'){
-        box.innerHTML = `<b style="color:var(--bad)">✗ 生成失败</b><pre class="out">${esc(s.error||'')}</pre>`;
-        btn.disabled = false; btn.textContent = '开始生成视频';
-      }else{
-        box.innerHTML = `<span class="spin"></span>任务 ${esc(s.status)} · 已等待 ${el}s（视频通常 60–120 秒）…`;
-        setTimeout(tick, 4000);
-      }
+const memberStates = {pending:'待审批',approved:'已批准',rejected:'已拒绝',disabled:'已停用'};
+const memberActions = {approve:'批准',reject:'拒绝',disable:'停用',restore:'恢复',access:'保存权限',revoke:'强制退出',reset:'重置密码'};
+let members = [];
+async function loadUsers() {
+  try {
+    const {users,usage,audit} = await api('/admin/users');
+    members = users;
+    const totals = kind => {
+      const u = usage.find(r=>r.kind===kind);
+      return u ? u.completed+' / '+u.total : '0 / 0';
     };
-    tick();
-  }catch(e){
-    box.innerHTML = `<b style="color:var(--bad)">✗ 创建任务失败</b><pre class="out">${esc(e.message)}</pre>`;
-    btn.disabled = false; btn.textContent = '开始生成视频';
-  }
+    const cards = [
+      ['待审批',users.filter(u=>u.status==='pending').length],
+      ['已批准',users.filter(u=>u.status==='approved').length],
+      ['图片 · 成功 / 提交',totals('image')],['视频 · 成功 / 提交',totals('video')]
+    ];
+    $('memberStats').innerHTML = cards.map(([label,count])=>'<div>'+label+'<b>'+count+'</b></div>').join('');
+    $('auditRows').innerHTML = audit.map(a=>{
+      const [action,...parts]=a.action.split(' ');
+      const what = [memberActions[action] || action,...parts].join(' ');
+      return '<tr><td>'+esc(new Date(a.created*1000).toLocaleString())+'</td><td>'+esc(a.actor)+
+        '</td><td>'+esc(what)+'</td><td>'+esc(a.subject)+'</td></tr>';
+    }).join('');
+    showMembers();
+  } catch(e) { toast(e.message,'bad'); }
 }
+function showMembers() {
+  const search = $('userSearch').value.trim().toLowerCase();
+  const status = $('userFilter').value;
+  const rows = members.filter(u=>u.name.includes(search) && (!status || u.status===status));
+  $('memberRows').innerHTML = rows.map(u=>{
+    const owner = u.role==='owner';
+    const actions = owner ? [] : ({
+      pending:['approve','reject'],approved:['access','reset','revoke','disable'],
+      disabled:['restore'], rejected:['approve']
+    })[u.status];
+    const opt = (key,label)=>'<label><input type="checkbox" name="'+key+'" '+(u[key]?'checked ':'')+
+      (owner?'disabled':'')+'>'+label+'</label>';
+    const buttons = actions.map(k=>'<button type="button" data-action="'+k+'" class="mini '+
+      (['reject','disable'].includes(k)?'danger':k==='approve'?'':'ghost')+'">'+memberActions[k]+'</button>').join('');
+    return '<tr data-uid="'+esc(u.id)+'"><td data-no-i18n>'+esc(u.name)+'</td><td>'+
+      (owner?'总管理员':memberStates[u.status])+'</td><td>'+opt('image','图片')+opt('video','视频')+
+      '</td><td>'+[u.total,u.completed,u.failed].join(' / ')+'</td><td>'+buttons+'</td></tr>';
+  }).join('') || '<tr><td colspan="5">没有匹配的用户</td></tr>';
+}
+async function manageUser(id, data) {
+  try {
+    await api('/admin/users/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify(data)});
+    toast('已更新','ok');
+  } catch(e) { toast(e.message,'bad'); }
+  await loadUsers();
+}
+$('userSearch').oninput = showMembers;
+$('userFilter').onchange = showMembers;
+$('memberRows').onclick = async e=>{
+  const button = e.target.closest('button[data-action]');
+  if (!button) return;
+  const row = button.closest('tr'), action = button.dataset.action;
+  const id = row.dataset.uid;
+  const user = members.find(u=>u.id===id);
+  if (!user || user.role==='owner') return;
+  if (action==='reset') {
+    $('resetForm').reset();
+    $('resetForm').dataset.uid=id;
+    $('resetForm').querySelector('h3').textContent='重置 '+user.name+' 的密码';
+    $('resetUser').showModal();
+    return;
+  }
+  if (['revoke','reject','disable'].includes(action) && !confirm(memberActions[action]+' '+user.name+'？')) return;
+  button.disabled = true;
+  await manageUser(id,{action,image:row.querySelector('[name=image]').checked,video:row.querySelector('[name=video]').checked});
+};
+$('resetForm').onsubmit = e=>{
+  e.preventDefault();
+  const form = e.target;
+  const data = {action:'reset',password:form.elements.password.value};
+  form.reset();
+  $('resetUser').close();
+  manageUser(form.dataset.uid,data);
+};
 
 /* ================= 官方仓库实时更新检测、弹窗通知与一键升级 ================= */
 let _notifiedSha = localStorage.getItem('muse2api_notified_sha') || '';
@@ -3603,7 +3555,7 @@ async function loadStatus(){
   }
 }
 
-function refreshAll(){ loadStatus(); loadPool(); loadApikey(); loadRepoStatus(false); }
+function refreshAll(){ loadStatus(); loadPool(); loadRepoStatus(false); }
 
 refreshAll();
 setInterval(() => {

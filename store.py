@@ -710,12 +710,14 @@ class Store:
                     "expiring": expiring, "expired": expired}
 
     # ---------- 任务 ----------
-    def create_task(self, kind: str, prompt: str) -> dict:
+    def create_task(self, kind: str, prompt: str, owner_id: str | None = None) -> dict:
         with _LOCK:
             tid = "task_" + uuid.uuid4().hex[:20]
             t = {"id": tid, "object": "task", "kind": kind, "prompt": prompt,
                  "status": "queued", "created_at": int(time.time()),
                  "updated_at": int(time.time()), "result": None, "error": None}
+            if owner_id:
+                t["owner_id"] = owner_id
             self.tasks[tid] = t
             _write(self.cfg.tasks_file, self.tasks)
             self._last_task_disk_write = time.monotonic()

@@ -89,7 +89,8 @@ async def main():
         with open(f2, "w") as f:
             f.write("content2")
 
-        async with Client(module.app, {"Authorization": "Bearer test-secret"}) as client:
+        from studio_session import owner_headers
+        async with Client(module.app, owner_headers(module.site)) as client:
             # 1. List media
             res = await client.get("/admin/media")
             assert res.status_code == 200, f"GET /admin/media failed: {res.status_code}"

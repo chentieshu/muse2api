@@ -32,6 +32,7 @@ wheels/
 # Runtime & User Data
 .muse2api-key-*
 data/accounts.json
+data/studio.sqlite3*
 data/tasks.json
 data/.installed_sha
 data/debug-*.json

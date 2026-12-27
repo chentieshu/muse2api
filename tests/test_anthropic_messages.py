@@ -155,10 +155,10 @@ class AnthropicMessagesTests(unittest.TestCase):
         )
         self.assertEqual(res_blank_key_fallback["status"], 200)
 
-    def test_auth_bypassed_when_api_key_unset(self):
+    def test_auth_fails_closed_when_api_key_unset(self):
         with patch.object(app.CFG, "api_key", ""):
             res = asyncio.run(asgi_post("/v1/messages", self._payload()))
-        self.assertEqual(res["status"], 200)
+        self.assertEqual(res["status"], 401)
 
     # ---- Non-streaming tests ----
 
@@ -302,18 +302,18 @@ class AnthropicMessagesTests(unittest.TestCase):
         app.store.accounts = []
         res = asyncio.run(asgi_post("/v1/messages", self._payload(), {"x-api-key": "anthropic-test-key"}))
         self.assertEqual(res["status"], 400)
-        self.assertIn("没有可用账号", json.loads(res["body"])["error"]["message"])
+        self.assertIn("服务暂不可用", json.loads(res["body"])["error"]["message"])
 
     def test_non_stream_upstream_errors(self):
         with patch.object(app, "safe_chat_stream", side_effect=app.MuseAuthError("cookie expired")):
             res = asyncio.run(asgi_post("/v1/messages", self._payload(), {"x-api-key": "anthropic-test-key"}))
         self.assertEqual(res["status"], 401)
-        self.assertIn("cookie expired", json.loads(res["body"])["error"]["message"])
+        self.assertEqual("上游授权不可用，请联系管理员", json.loads(res["body"])["error"]["message"])
 
         with patch.object(app, "safe_chat_stream", side_effect=app.MuseGenerationError("upstream 503")):
             res = asyncio.run(asgi_post("/v1/messages", self._payload(), {"x-api-key": "anthropic-test-key"}))
         self.assertEqual(res["status"], 502)
-        self.assertIn("upstream 503", json.loads(res["body"])["error"]["message"])
+        self.assertEqual("上游请求失败，请稍后再试", json.loads(res["body"])["error"]["message"])
 
     def test_stream_upstream_errors_emit_sse_error_event(self):
         with patch.object(app, "safe_chat_stream", side_effect=app.MuseAuthError("session invalid")):
@@ -324,7 +324,7 @@ class AnthropicMessagesTests(unittest.TestCase):
         events = parse_sse(res["body"])
         self.assertEqual(events[-1][0], "error")
         self.assertEqual(events[-1][1]["error"]["type"], "authentication_error")
-        self.assertIn("session invalid", events[-1][1]["error"]["message"])
+        self.assertEqual("上游授权不可用，请联系管理员", events[-1][1]["error"]["message"])
 
         with patch.object(app, "safe_chat_stream", side_effect=app.MuseGenerationError("overloaded")):
             res = asyncio.run(
@@ -333,7 +333,7 @@ class AnthropicMessagesTests(unittest.TestCase):
         events = parse_sse(res["body"])
         self.assertEqual(events[-1][0], "error")
         self.assertEqual(events[-1][1]["error"]["type"], "api_error")
-        self.assertIn("overloaded", events[-1][1]["error"]["message"])
+        self.assertEqual("上游请求失败，请稍后再试", events[-1][1]["error"]["message"])
 
         with patch.object(app, "safe_chat_stream", side_effect=RuntimeError("boom")):
             res = asyncio.run(
@@ -342,7 +342,7 @@ class AnthropicMessagesTests(unittest.TestCase):
         events = parse_sse(res["body"])
         self.assertEqual(events[-1][0], "error")
         self.assertEqual(events[-1][1]["error"]["type"], "api_error")
-        self.assertIn("boom", events[-1][1]["error"]["message"])
+        self.assertEqual("上游请求失败，请稍后再试", events[-1][1]["error"]["message"])
 
         def partial_then_fail(*args, **kwargs):
             yield "part1"
@@ -358,7 +358,7 @@ class AnthropicMessagesTests(unittest.TestCase):
         self.assertNotIn("message_stop", names)
         self.assertEqual(events[-1][0], "error")
         self.assertEqual(events[-1][1]["error"]["type"], "api_error")
-        self.assertIn("mid-stream failure", events[-1][1]["error"]["message"])
+        self.assertEqual("上游请求失败，请稍后再试", events[-1][1]["error"]["message"])
 
 
 if __name__ == "__main__":

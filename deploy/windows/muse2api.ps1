@@ -74,9 +74,7 @@ $BaseUrl     = "http://127.0.0.1:$Port"
 $PortPattern = '--port[\s"]+' + $Port + '(\s|"|$)'
 
 function Get-PanelUrl {
-    $url = "$BaseUrl/admin"
-    if ($ApiKey) { $url = "${url}?key=$ApiKey" }
-    return $url
+    return $BaseUrl
 }
 
 # ---------- process inspection ----------

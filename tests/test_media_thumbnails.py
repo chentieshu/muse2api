@@ -31,8 +31,9 @@ async def main():
             "-threads", "1", "-pix_fmt", "yuv420p", str(source),
         ], check=True)
         original = source.read_bytes()
-        path = f"/v1/media/{name}/thumbnail"
-        async with Client(module.app, {"Authorization": "Bearer fixture-only"}) as client:
+        path = f"/api/media/{name}/thumbnail"
+        from studio_session import owner_headers
+        async with Client(module.app, owner_headers(module.site)) as client:
             # Listing only stats files, and never starts a decoder.
             with patch.object(thumbnails.subprocess, "run", side_effect=AssertionError("eager decode")):
                 listed = (await client.get("/admin/media")).json()
@@ -65,17 +66,17 @@ async def main():
             (media / "linked.mp4").symlink_to(source)
             for endpoint, expected in [
                 ("broken.mp4", 503), ("missing.mp4", 404),
-                ("image.jpg", 400), ("linked.mp4", 404), ("..\\escape.mp4", 400),
+                ("image.jpg", 400), ("linked.mp4", 404), ("..\\escape.mp4", 404),
             ]:
-                result = await client.get(f"/v1/media/{endpoint}/thumbnail")
+                result = await client.get(f"/api/media/{endpoint}/thumbnail")
                 assert result.status_code == expected, (endpoint, result.status_code)
             assert len(list(cache.glob("*.jpg"))) == 1  # no partial files
             shutil.copyfile(source, media / "no-ffmpeg.mp4")
             with patch.object(thumbnails.subprocess, "run", side_effect=FileNotFoundError("ffmpeg")):
-                assert (await client.get("/v1/media/no-ffmpeg.mp4/thumbnail")).status_code == 503
+                assert (await client.get("/api/media/no-ffmpeg.mp4/thumbnail")).status_code == 503
 
             # The original endpoint still supports ranges, only requested on play.
-            result = await client.get(f"/v1/media/{name}", headers={"Range": "bytes=0-31"})
+            result = await client.get(f"/api/media/{name}", headers={"Range": "bytes=0-31"})
             assert result.status_code == 206 and result.body == original[:32]
             result = await client.post("/admin/media/delete", json_data={"names": [name]})
             assert result.json()["removed"] == 1 and not list(cache.glob("*.jpg"))

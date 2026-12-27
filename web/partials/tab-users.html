@@ -1,0 +1,23 @@
+<section class="tab" id="tab-users">
+  <div class="page-head"><div><h1>用户管理</h1><p class="page-sub">审批账号，分别授权图片和视频生成。</p></div>
+    <button class="ghost" onclick="loadUsers()">刷新</button>
+  </div>
+  <div class="member-stats" id="memberStats"></div>
+  <div class="card">
+    <div class="row"><input id="userSearch" type="text" placeholder="搜索账号" aria-label="搜索账号">
+      <select id="userFilter" aria-label="账号状态"><option value="">全部状态</option>
+        <option value="pending">待审批</option><option value="approved">已批准</option>
+        <option value="disabled">已停用</option><option value="rejected">已拒绝</option></select></div>
+    <div class="member-scroll"><table><thead><tr><th>账号</th><th>状态</th><th>生成权限</th><th>提交 / 成功 / 失败</th><th>操作</th></tr></thead><tbody id="memberRows"></tbody></table></div>
+  </div>
+  <div class="card"><h3>操作日志</h3><div class="member-scroll"><table><thead><tr><th>时间</th><th>操作者</th><th>操作</th><th>对象</th></tr></thead><tbody id="auditRows"></tbody></table></div></div>
+  <dialog class="media-dialog" id="resetUser">
+    <form id="resetForm">
+      <h3></h3>
+      <label>新密码<input type="password" name="password" required minlength="10" maxlength="128" autocomplete="new-password" placeholder="至少 10 位"></label>
+      <p class="hint">修改后该用户的所有登录会话将失效。</p>
+      <button type="button" class="ghost" onclick="$('resetUser').close()">取消</button>
+      <button type="submit">确认重置</button>
+    </form>
+  </dialog>
+</section>

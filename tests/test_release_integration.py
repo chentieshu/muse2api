@@ -49,21 +49,21 @@ class ReleaseIntegrationTests(unittest.TestCase):
 
     def test_new_modules_are_in_docker_and_maintainer_copy_lists(self):
         docker=(ROOT/'Dockerfile').read_text()
-        for name in ['generation_timing.py','thumbnails.py']:
+        for name in ['generation_timing.py','thumbnails.py','studio.py','workspace.html']:
             self.assertIn(name,docker);self.assertIn(name,app.TRACKED_REPO_PATHS)
         for name in ['GENERATION_QUEUE.md','VERSION_REPORTING.md']:
             self.assertIn(name,app.TRACKED_REPO_PATHS)
 
-    def test_queue_put_preflight_is_allowed(self):
+    def test_admin_cors_is_closed(self):
         async def check():
             async with Client(app.app,{}) as client:
                 r=await client.request('OPTIONS','/admin/generation-queue',headers={
                     'origin':'https://example.invalid',
                     'access-control-request-method':'PUT',
                     'access-control-request-headers':'authorization,content-type'})
-                self.assertEqual(r.status_code,200,r.body)
+                self.assertEqual(r.status_code,405,r.body)
                 r=await client.request('PUT','/admin/generation-queue',body=b'{"queue_timeout":60}',headers={'content-type':'application/json'})
-                self.assertEqual(r.status_code,401)
+                self.assertEqual(r.status_code,403)
         asyncio.run(check())
 
     def test_waiting_chat_does_not_reserve_a_media_account(self):

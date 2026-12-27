@@ -30,13 +30,14 @@ const I18N_EN = {
   'Muse2API Cookie 导入': 'Muse2API Cookie Import',
   '把当前浏览器里 muse.ai 的登录态，一键同步到你的 muse2api 服务。':
     'Sync the muse.ai login session from this browser to your muse2api service in one click.',
+  '一次性导入凭证': 'One-time import ticket',
   '服务地址（BASE URL）': 'Service URL (BASE URL)',
   '账号标签（可留空）': 'Account label (optional)',
   '例如 muse-main': 'e.g. muse-main',
   '读取并导入': 'Read and import',
   // popup.js 日志 / 状态
   '请先填服务地址': 'Please enter the service URL first',
-  '请先填 API Key': 'Please enter the API Key first',
+  '请先填写一次性导入凭证': 'Please enter the import ticket first',
   '正在读取 muse.ai 的 Cookie…': 'Reading muse.ai cookies…',
   '无法确认当前窗口的 Cookie 存储区。请在已登录 Muse 的窗口中打开扩展，并确认已允许扩展在无痕/InPrivate 模式运行。':
     'Cannot identify the current window\'s cookie store. Open the extension in the window signed in to Muse, and allow it in Incognito/InPrivate mode if needed.',
@@ -50,8 +51,8 @@ const I18N_EN = {
   '读到 {n} 条 Cookie，但缺核心项：{missing}\n未读到登录会话，请检查当前浏览器的登录状态和扩展权限。':
     'Read {n} cookies, but missing core items such as: {missing}\nThe login session could not be read. Check this browser\'s login and extension permissions.',
   '读到 {n} 条 Cookie，正在上传到 {base} …': 'Read {n} cookies, uploading to {base} …',
-  'API Key 不对（服务返回 401）。\n请到管理页「账号池」页顶部复制正确的 API Key。':
-    'Invalid API Key (the service returned 401).\nCopy the correct API Key from the top of the "Account Pool" tab on the admin page.',
+  '一次性导入凭证已失效（服务返回 401）。\n请到管理页「获取 Cookie」页重新签发凭证。':
+    'Invalid import ticket (the service returned 401).\nCopy the correct import ticket from the top of the "Get Cookies" tab on the admin page.',
   '导入失败：HTTP {status}\n{body}': 'Import failed: HTTP {status}\n{body}',
   '(自动)': '(auto)',
   '未知': 'unknown',
@@ -71,7 +72,7 @@ const I18N_EN_HTML = {
   steps: '<b>Before you start, check two things:</b><br>\n'
     + '    1. You are logged in to <a href="https://muse.ai/" target="_blank"\n'
     + '       style="color:#4f8cff">muse.ai</a> in <b>this browser</b> (you can see the chat interface).<br>\n'
-    + '    2. The service URL and API Key above are filled in (you can copy them from the top of the "Account Pool" tab on the muse2api admin page).',
+    + '    2. The service URL and import ticket above are filled in (you can copy them from the top of the "Get Cookies" tab on the muse2api admin page).',
   foot: 'This extension does only one thing: it uses the browser\'s <code>chrome.cookies</code> API to read muse.ai\n'
     + '    cookies (including the httpOnly ones) and POSTs them to the service URL you entered.\n'
     + '    Nothing is collected or uploaded to any third-party server.',
@@ -129,7 +130,7 @@ async function loadCfg() {
   const o = await chrome.storage.local.get(STORE);
   const c = o[STORE] || {};
   if (c.base) $('base').value = c.base;
-  if (c.key) $('key').value = c.key;
+  if (c.key) await saveCfg();
   if (c.label) $('label').value = c.label;
   // 没有配置过就尝试从当前标签页猜一个（用户在管理页上时）
   if (!c.base) {
@@ -138,8 +139,6 @@ async function loadCfg() {
       const u = tab && tab.url ? new URL(tab.url) : null;
       if (u && /\/admin/.test(u.pathname)) {
         $('base').value = u.origin;
-        const k = new URLSearchParams(u.search).get('key');
-        if (k) $('key').value = k;
       }
     } catch (e) { /* 忽略 */ }
   }
@@ -149,7 +148,6 @@ async function saveCfg() {
   await chrome.storage.local.set({
     [STORE]: {
       base: normBase($('base').value),
-      key: $('key').value.trim(),
       label: $('label').value.trim(),
     },
   });
@@ -184,7 +182,7 @@ async function run() {
   const label = $('label').value.trim();
 
   if (!base) return log(t('请先填服务地址'), 'bad');
-  if (!key) return log(t('请先填 API Key'), 'bad');
+  if (!key.startsWith('import_')) return log(t('请先填写一次性导入凭证'), 'bad');
 
   $('go').disabled = true;
   log(t('正在读取 muse.ai 的 Cookie…'));
@@ -206,7 +204,7 @@ async function run() {
 
     log(t('读到 {n} 条 Cookie，正在上传到 {base} …', { n: names.length, base }));
 
-    const r = await fetch(base + '/admin/accounts', {
+    const r = await fetch(base + '/api/import', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -220,24 +218,18 @@ async function run() {
     try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
 
     if (r.status === 401) {
-      return log(t('API Key 不对（服务返回 401）。\n'
-                 + '请到管理页「账号池」页顶部复制正确的 API Key。'), 'bad');
+      return log(t('一次性导入凭证已失效（服务返回 401）。\n'
+                 + '请到管理页「获取 Cookie」页重新签发凭证。'), 'bad');
     }
     if (!r.ok) {
       const body = typeof data.detail === 'string' ? t(data.detail) : text.slice(0, 300);
       return log(t('导入失败：HTTP {status}\n{body}', { status: r.status, body }), 'bad');
     }
 
-    const a = (data.added && data.added[0]) || {};
+    $('key').value = '';
     await saveCfg();
-    log(t('✓ 导入成功\n账号标签：{label}\n账号 ID：{id}\nCookie 条数：{count}\n有效期到：{expires}\n', {
-          label: a.label || label || t('(自动)'),
-          id: a.id || '?',
-          count: a.cookie_count || names.length,
-          expires: a.expires_at ? new Date(a.expires_at * 1000).toLocaleString() : t('未知'),
-        })
-        + t('\nCookie 来源：当前{window}窗口。导入仅保存登录态，请到管理页测试账号。', { window: windowKind })
-        + (data.warning ? t('\n注意：{warning}', { warning: t(data.warning) }) : ''), 'ok');
+    log(LANG==='en' ? 'Import complete. Cookie source: current '+windowKind+' window. Verify in the admin console.' :
+      '导入成功。Cookie 来源：当前'+windowKind+'窗口，请到管理页测试账号。','ok');
   } catch (e) {
     log(t('出错了：{msg}\n\n常见原因：\n'
         + '· 服务地址填错或服务没启动\n'

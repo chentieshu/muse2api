@@ -1,0 +1,80 @@
+:root{font:14px/1.5 Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#f5f4fc;background:#111117;--line:#2d2d39;--accent:#bbaaff;--sub:#aaaaba}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p{margin:0}
+button,input,select,a{color:inherit;font:inherit}
+button,a{border:none;background:none;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent)}
+h1{font-size:26px;letter-spacing:-.8px}h2{font-size:18px}
+p{color:var(--sub);margin:10px 0}
+.brand{display:flex;gap:11px;align-items:center;letter-spacing:-.6px;font-size:21px;font-weight:680}
+.brand svg{width:34px;height:34px}
+#gate{display:grid;grid-template-columns:1fr 1fr;min-height:100dvh;padding:22px}
+.landscape{border-radius:22px;overflow:hidden;position:relative;background:#222}
+.landscape>svg{width:100%;height:100%;position:absolute}
+.cover{position:absolute;bottom:7%;left:9%}
+.cover span{letter-spacing:3px;font-size:11px;font-weight:550;color:#c3b7f7}
+.cover h1{font-size:clamp(28px,3.2vw,50px);margin-top:12px;letter-spacing:-1px}
+.signin{display:grid;place-items:center;padding:32px}
+form{width:min(100%,370px)}
+form .brand{margin-bottom:54px}
+form h1{font-size:28px}
+form p{margin:8px 0 32px}
+form:not(.mc-dock) label{display:grid;gap:9px;font-size:13px;margin:20px 0}
+form:not(.mc-dock) label input{width:100%;font-size:15px;color:inherit;outline:none;border:1px solid #393946;background:#1c1c25;border-radius:11px;padding:13px 14px}
+form:not(.mc-dock) label input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #9e8bf515}
+form button.primary{background:var(--accent);color:#211a36;width:100%;font-weight:650;border-radius:11px;height:48px}
+form button.primary:hover{background:#cec2ff}
+#message{color:#f8baa5;font-size:13px;margin-bottom:14px}
+#switch{color:var(--accent);margin:20px auto 0;display:block}
+#app{display:flex;height:100dvh;overflow:hidden}
+aside{background:#15151d;width:212px;display:flex;flex-direction:column;padding:25px 15px 15px;border-right:1px solid var(--line)}
+aside .brand{margin:0 9px 40px}
+aside button,aside a{font-weight:500;width:100%;display:flex;align-items:center;gap:11px;height:44px;color:#b9b9c9;padding:0 14px;border-radius:10px;text-align:left;white-space:nowrap;margin:3px 0}
+aside :is(button,a):hover,.filters button:hover,.actions :is(a,button):hover{background:#272731;color:white}
+aside .active{background:#302946;color:#d0c2ff}
+aside :is(button,a) svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex:none}
+#running:not(:empty){margin-left:auto;background:var(--accent);color:#191628;border-radius:18px;min-width:21px;text-align:center;font-size:12px;padding:1px 4px}
+.account{margin-top:auto;border-top:1px solid var(--line);padding-top:12px}
+#identity{overflow:hidden;text-overflow:ellipsis}
+#desk{flex:1;min-width:0;display:flex;flex-direction:column}
+#playBoard{--mc-bg:#101017;--mc-paper:#1c1c27;--mc-grid:#32323d;--mc-edge:#343440;--mc-muted:#b0afc2;--mc-hover:#302d43;--mc-main:#c3b3ff;--mc-accent:#3a346b;--mc-other:#553756}
+#playBoard .mc-submit{background:#bcabff;color:#161222}
+#playBoard .mc-toolbar{border-bottom:1px solid var(--line);padding-inline:24px}
+#playBoard .mc-toolbar h2 svg{display:none}
+#playBoard .mc-dock{margin-bottom:max(22px,env(safe-area-inset-bottom));box-shadow:0 8px 32px #0003}
+.page{height:100%;overflow:auto;padding:clamp(20px,4vw,60px)}
+.filters,.actions{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0}
+.filters button,.actions :is(button,a){border-radius:10px;padding:8px 15px;color:#b9b9c9;border:1px solid var(--line)}
+.filters .active,.actions button:first-child{background:#322c47;color:#d7ccff}
+#records{border-top:1px solid var(--line)}
+.record{display:flex;align-items:center;text-align:left;color:inherit;width:100%;gap:22px;padding:17px 4px;border-bottom:1px solid var(--line)}
+.record span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.record time,.tile time{font-size:12px;color:var(--sub)}
+.record b{font-weight:500;color:var(--accent)}
+.record:hover{background:#1e1e27}
+#gallery{display:grid;gap:22px;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr))}
+.tile{background:#1c1c26;text-align:left;border-radius:14px;overflow:hidden;padding:0;border:1px solid var(--line)}
+.tile:hover{border-color:var(--accent)}
+.tile img{display:block;width:100%;aspect-ratio:1.28;object-fit:contain;background:#0a0a10}
+.tile span{display:flex;justify-content:space-between;align-items:center;padding:14px}
+#passwordForm{margin-top:35px}
+#details{max-height:92dvh;width:min(620px,94vw);color:inherit;background:#1d1d28;position:fixed;border:1px solid #484859;border-radius:18px;padding:24px}
+#details::backdrop{background:#05050bcc}
+#details .close{display:block;margin-left:auto;font-size:24px}
+#details :is(img,video){max-width:100%;max-height:54dvh;display:block;margin:auto}
+#details p{white-space:pre-wrap;overflow-wrap:anywhere}
+#details .actions{margin-bottom:0}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:30px;max-width:96vw;background:#ece7ff;color:#241842;padding:12px 20px;border-radius:12px;z-index:30}
+@media(max-width:760px){
+  .landscape{display:none}#gate{display:flex;justify-content:center;padding:24px}.signin{width:100%;padding:0}
+  #app{flex-direction:column}aside{display:flex;flex-direction:row;align-items:center;width:100%;padding:6px;border:0;border-bottom:1px solid var(--line)}
+  aside .brand{margin:0 5px;font-size:0;gap:0}aside .brand svg{width:28px;height:28px}aside nav,.account{display:flex;align-items:center;gap:2px}
+  aside :is(button,a){height:36px;font-size:12px;gap:3px;width:auto;padding:0 7px}
+  aside nav button svg,#running,#identity{display:none}
+  .account{margin:0 0 0 auto;padding:0;border:0}.account :is(button,a){font-size:0;gap:0;justify-content:center}
+  #desk{min-height:0}#playBoard .mc-toolbar{padding-inline:12px}#playBoard .mc-dock{margin-bottom:10px}
+  .record{gap:9px}.record time{display:none}.filters{gap:3px}.filters button{padding:7px 10px}
+}
+@media(max-width:355px){aside .brand{display:none}aside :is(button,a){padding:0 5px}}

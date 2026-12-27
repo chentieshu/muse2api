@@ -82,7 +82,8 @@ async def check(source, home, public_base):
         checks += 1
         assert condition, message
 
-    async with Client(module.app, {"Authorization": "Bearer test-only"}) as client:
+    from studio_session import owner_headers
+    async with Client(module.app, owner_headers(module.site)) as client:
         status = await client.get("/admin/status")
         expect(status.status_code == 200, "GET /admin/status failed")
         served = status.json()
