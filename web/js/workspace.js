@@ -107,6 +107,8 @@
       };
       actions.append(b);
     };
+    if (url && kind==='image' && user.image) add('修改图片','revise');
+    if (url && kind==='video' && user.video) add('修改视频','revise-video');
     if (url && kind==='image' && user.video) add('转视频','animate');
     if (url && kind==='image' && user.image) add('用作参考','reference');
     if (task.id||task.job) add('放入画布','place');

@@ -52,9 +52,9 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                Response, StreamingResponse)
 from pydantic import model_validator, BaseModel, Field, SecretStr, field_validator
 
-from config import API_KEY_FROM_ENV, CFG
+from config import API_KEY_FROM_ENV, CFG, effective_concurrency, safe_concurrency_cap
 import studio
-from engine import (ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
+from engine import (_sniff_mime, ESSENTIAL_COOKIES, MAX_REFERENCE_IMAGE_BYTES,
                     MAX_REFERENCE_IMAGES, MAX_REFERENCE_TOTAL_BYTES,
                     REFERENCE_MIME_EXT, MuseAttachmentRejectedError, MuseAuthError,
                     MuseEngine, MuseGenerationError,
@@ -92,6 +92,7 @@ VIDEO_HEDGE = os.environ.get("MUSE2API_VIDEO_HEDGE", "1") != "0"
 VIDEO_HEDGE_WINDOW = max(0.0, float(os.environ.get("MUSE2API_VIDEO_HEDGE_WINDOW", "1200")))
 VIDEO_HEDGE_LEASE_TIMEOUT = max(0.1, float(os.environ.get("MUSE2API_VIDEO_HEDGE_LEASE_TIMEOUT", "5")))
 _OVERLOAD_LOCK = threading.Lock()
+_RENEW_LOCK = threading.Lock()
 _last_overload = 0.0
 
 
@@ -270,7 +271,7 @@ class AccountPoolManager:
             self.cond.notify_all()
 
 
-GEN_LOCK = ConcurrencyLock(limit=CFG.max_concurrency)
+GEN_LOCK = ConcurrencyLock(limit=effective_concurrency())
 ACCOUNT_POOL = AccountPoolManager(store)
 IMAGE_TASK_LOCK = threading.Lock()
 QUEUE_POLICY = QueuePolicy(os.path.join(CFG.data_dir, "generation-queue.json"))
@@ -455,19 +456,23 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
     if not acc or not acc.get("cookies"):
         return acc
     now = time.time()
+    with _RENEW_LOCK:
+        last_renew = int(engine._last_http_renew.get(acc_id, 0))
     last_sync = max(
         int(acc.get("synced_at") or 0),
         int(acc.get("last_keepalive") or 0),
-        int(engine._last_http_renew.get(acc_id, 0)),
+        last_renew,
     )
     if (not force and acc.get("ok") is True and (now - last_sync) < 600
             and not needs_one_tap_renewal(acc["cookies"], acc.get("cookies_exp"), now)):
-        engine._last_http_renew[acc_id] = last_sync
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = last_sync
         return acc
     try:
         res = engine.renew_session_http(acc["cookies"], acc.get("cookies_exp"), wake_vm=wake_vm,
                                         **({"proxy": _account_proxy(acc)} if _account_proxy(acc) else {}))
-        engine._last_http_renew[acc_id] = now
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = now
         if res.get("cookies"):
             store.update_account(acc_id, cookies=res["cookies"],
                                  cookies_exp=res.get("cookies_exp"),
@@ -483,7 +488,8 @@ def _renew_and_persist(acc_id: str, wake_vm: bool = True, force: bool = False) -
     except MuseSessionUnavailable as exc:
         _persist_session_cookies(acc_id, exc.cookies, exc.cookies_exp)
         # The page load right after must not renew again with the pre-rotation cookie.
-        engine._last_http_renew[acc_id] = now
+        with _RENEW_LOCK:
+            engine._last_http_renew[acc_id] = now
         log.warning("HTTP 预续签账号 %s 未分配工作区%s: %s", acc_id,
                     "（已保存轮换后的 cookie）" if exc.rotated else "", exc)
     except Exception as exc:
@@ -1452,7 +1458,8 @@ def _run_generation(prompt: str, kind: str, timeout: int,
                     account_id: str | None = None, on_progress=None,
                     reference_image: str | None = None,
                     reference_images: list[str] | None = None,
-                    on_acquired=None, on_account=None, on_queue=None, on_error=None) -> tuple[dict, str | None]:
+                    on_acquired=None, on_account=None, on_queue=None, on_error=None,
+                    on_ready=None) -> tuple[dict, str | None]:
     if not any(a.get("enabled", True) and a.get("cookies") for a in store.accounts):
         raise MuseGenerationError("没有可用的生成账号，请检查账号池")
     queue_timeout = QUEUE_POLICY.settings()["queue_timeout"]
@@ -1467,13 +1474,14 @@ def _run_generation(prompt: str, kind: str, timeout: int,
         # Both slots now belong to the two parallel attempts, which release them.
         return _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image,
                                       reference_images, on_acquired, on_account, on_queue,
-                                      on_error, queued, queue_timeout)
+                                      on_error, queued, queue_timeout, on_ready)
     try:
         return _run_generation_locked(prompt, kind, timeout, account_id,
                                       on_progress, reference_image, reference_images,
                                       on_acquired=on_acquired, on_account=on_account,
                                       on_queue=on_queue, on_error=on_error,
-                                      queued=queued, queue_timeout=queue_timeout)
+                                      queued=queued, queue_timeout=queue_timeout,
+                                      on_ready=on_ready)
     finally:
         GEN_LOCK.release()
 
@@ -1500,7 +1508,8 @@ def _hedge_error(errors: list[BaseException]) -> BaseException:
 
 
 def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, reference_images,
-                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout):
+                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout,
+                           on_ready=None):
     """Run one video on two accounts at once; the first delivered video wins.
 
     The caller already holds two GEN_LOCK slots; each branch releases one.
@@ -1551,6 +1560,7 @@ def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, 
         if ok:
             stops[1 - index].set()
             log.info("【并行生成】第 %d 路先出片（账号 %s），已取消另一路", index + 1, value[1])
+            _generation_callback(on_ready, value[0], value[1])
             return value
         errors.append(value)
     raise _hedge_error(errors)
@@ -1562,7 +1572,7 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                     reference_images: list[str] | None = None,
                     deadline=None, on_acquired=None, on_account=None,
                     on_queue=None, on_error=None, queued=0.0, queue_timeout=None,
-                    stop_event: threading.Event | None = None) -> tuple[dict, str | None]:
+                    stop_event: threading.Event | None = None, on_ready=None) -> tuple[dict, str | None]:
     def cancelled() -> bool:
         return stop_event is not None and stop_event.is_set()
 
@@ -1685,6 +1695,9 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                 store.mark(cur_acc["id"], True, "")
                 if kind == "video":
                     res["video_completed_at"] = store.record_video_success(cur_acc["id"])
+                # Publish the saved media before cookie sync and page cleanup so the
+                # canvas can show a finished Muse result without waiting on housekeeping.
+                _generation_callback(on_ready, res, cur_acc["id"])
                 _sync_cookies(cur_acc["id"])
                 return res, cur_acc["id"]
             except Exception as exc:  # noqa: BLE001 - dispatched below
@@ -1827,6 +1840,32 @@ def _prepare_reference_images(images: list[str]) -> list[str]:
     return prepared
 
 
+def _media_task_url(res: dict, owner_id: str | None) -> str:
+    return studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
+
+
+def _complete_image_task(tid: str, res: dict, acc_id: str | None, owner_id: str | None, timing: TaskTiming):
+    site.finish(tid, res, owner_id)
+    url = _media_task_url(res, owner_id)
+    store.update_task(tid, status="completed", progress=100, account=acc_id,
+                      **timing.finish(),
+                      url=url,
+                      result={**{k: res[k] for k in ("filename", "size", "kind")},
+                              "url": url})
+
+
+def _complete_video_task(tid: str, res: dict, acc_id: str | None, owner_id: str | None, timing: TaskTiming):
+    site.finish(tid, res, owner_id)
+    vurl = _media_task_url(res, owner_id)
+    store.update_task(tid, status="completed", progress=100, account=acc_id,
+                      **timing.finish(),
+                      video_completed_at=res.get("video_completed_at"), url=vurl,
+                      video={"url": vurl},
+                      result={"url": vurl,
+                              "filename": res["filename"],
+                              "bytes": res["size"], "kind": res["kind"]})
+
+
 def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                  idempotency_key: str | None = None, owner_id: str | None = None):
     """Opt-in polling avoids reverse-proxy timeouts; no generation is repeated by polling."""
@@ -1848,9 +1887,10 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                         "object": "image.task", "status": existing["status"],
                         "progress": existing.get("progress", 0),
                         "created_at": existing["created_at"]})
-        # ponytail: one Chromium worker; cap admission instead of adding a broker.
+        # Admission is a queue bound. Extra jobs wait for an effective concurrency
+        # slot and a free Muse account; each running job gets its own browser context.
         if sum(t.get("kind") == "image" and t.get("status") in ("queued", "processing")
-               for t in tasks) >= 8:
+               for t in tasks) >= CFG.image_queue_limit:
             raise HTTPException(429, "Image queue is full; retry later")
         task = store.create_task("image", req.prompt, owner_id)
         site.track(task)
@@ -1861,25 +1901,31 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
 
     def worker():
         timing = TaskTiming(store, tid)
+        published = {"done": False}
+
         def _on_acquired():
             timing.acquired()
             store.update_task(tid, progress=5)
+
+        def _on_ready(res, acc_id):
+            if published["done"]:
+                return
+            # Store only media metadata, not large base64 payloads or reference credentials.
+            _complete_image_task(tid, res, acc_id, owner_id, timing)
+            published["done"] = True
+
         try:
             res, acc_id = _run_generation(
                 prompt, "image", req.timeout or CFG.image_timeout,
                 reference_images=reference_images,
                 on_progress=lambda p: store.update_task(tid, progress=p),
                 on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            # Store only media metadata, not large base64 payloads or reference credentials.
-            site.finish(tid, res, owner_id)
-            url = studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
-            store.update_task(tid, status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              url=url,
-                              result={**{k: res[k] for k in ("filename", "size", "kind")},
-                                      "url": url})
+                on_queue=timing.queued, on_error=timing.error, on_ready=_on_ready)
+            if not published["done"]:
+                _on_ready(res, acc_id)
         except Exception as exc:  # noqa: BLE001
+            if published["done"]:
+                return
             site.finish(tid)
             store.update_task(tid, status="failed", error=str(exc),
                               **timing.finish())
@@ -2071,25 +2117,29 @@ async def _queue_video(req: VideoRequest, owner_id=None):
 
     def worker():
         timing = TaskTiming(store, task["id"])
+        published = {"done": False}
+
         def _on_acquired():
             timing.acquired()
             store.update_task(task["id"], progress=15)
+
+        def _on_ready(res, acc_id):
+            if published["done"]:
+                return
+            _complete_video_task(task["id"], res, acc_id, owner_id, timing)
+            published["done"] = True
+
         try:
             def prog_cb(p):
                 store.update_task(task["id"], progress=p)
             res, acc_id = _run_generation(prompt, "video", timeout, on_progress=prog_cb,
                                           reference_images=ref_images, on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            site.finish(task["id"], res, owner_id)
-            vurl = studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
-            store.update_task(task["id"], status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              video_completed_at=res.get("video_completed_at"), url=vurl,
-                              video={"url": vurl},
-                              result={"url": vurl,
-                                      "filename": res["filename"],
-                                      "bytes": res["size"], "kind": res["kind"]})
+                on_queue=timing.queued, on_error=timing.error, on_ready=_on_ready)
+            if not published["done"]:
+                _on_ready(res, acc_id)
         except Exception as exc:  # noqa: BLE001
+            if published["done"]:
+                return
             site.finish(task["id"])
             store.update_task(task["id"], status="failed",
                               **timing.finish(), error=str(exc))
@@ -2233,7 +2283,8 @@ async def chat_completions(req: ChatRequest, response: Response = None, _=Depend
     请求带 `tools` 时，会注入【工具调用协议】并把模型输出的 JSON 解析回
     `tool_calls`（muse.ai 没有原生 function calling，这层属于协议适配）。
 
-    对话与生图/生视频共用同一个浏览器实例，靠 `GEN_LOCK` 串行。
+    对话与生图/生视频共用同一个 Chromium 进程。每个任务使用独立 BrowserContext，
+    由 `GEN_LOCK` 限制同时打开的上下文数量；同一账号仍然互斥。
     """
     prompt = build_chat_prompt(req.messages) or (req.prompt or "").strip()
     if not prompt:
@@ -2752,6 +2803,11 @@ def admin_status(_=Depends(site.owner)):
         "media_count": len(os.listdir(CFG.media_dir))
         if os.path.isdir(CFG.media_dir) else 0,
         "browser_running": bool(engine.proc and engine.proc.poll() is None),
+        "concurrency": {
+            "configured": CFG.max_concurrency,
+            "safe_cap": safe_concurrency_cap(),
+            "effective": GEN_LOCK.limit,
+        },
         "essential_cookies": list(ESSENTIAL_COOKIES),
         "base_url": f"{base}/v1" if base else "",
         "config": {"site": CFG.site_url, "cdp_port": CFG.cdp_port,
@@ -2870,7 +2926,8 @@ def patch_account(aid: str, req: AccountPatch, _=Depends(site.owner)):
                         and receipt["identity"] == _proxy_test_identity(proxy, existing.get("cookies"))):
                     changes["proxy_status"] = dict(receipt["result"])
                     changes["note"] = "代理配置已保存，账号浏览器状态待测试"
-                engine._last_http_renew.pop(aid, None)
+                with _RENEW_LOCK:
+                    engine._last_http_renew.pop(aid, None)
             _PROXY_TEST_RECEIPTS.pop(aid, None)
         acc = store.update_account(aid, **changes)
         return store.public_account(acc)
@@ -3933,10 +3990,64 @@ async def admin_repo_push(payload: dict = Body(default={}), _=Depends(site.owner
     return await asyncio.to_thread(_do_push)
 
 
+def _owned_media_data_url(owner_id: str, media_path: str) -> tuple[str, str]:
+    """Load a studio result the signed-in user owns and return (data URL, kind)."""
+    name = media_path.rsplit("/", 1)[-1]
+    if not studio.valid_name(name):
+        raise HTTPException(400, "参考作品无效")
+    with site.db() as db:
+        row = db.execute("SELECT uid FROM assets WHERE name=?", (name,)).fetchone()
+    user = None
+    if row is None or (row["uid"] != owner_id):
+        # The owner may revise any stored result; other users may only revise their own.
+        with site.db() as db:
+            user = db.execute("SELECT role FROM users WHERE id=?", (owner_id,)).fetchone()
+        if not row or not user or user["role"] != "owner":
+            raise HTTPException(404, "未找到可修改的作品")
+    path = site.media / name
+    if not path.is_file() or path.is_symlink():
+        raise HTTPException(404, "未找到可修改的作品")
+    data = path.read_bytes()
+    mime = _sniff_mime(data) or ""
+    kind = "video" if mime.startswith("video/") else "image" if mime.startswith("image/") else ""
+    if kind not in ("image", "video"):
+        raise HTTPException(400, "只能修改图片或视频作品")
+    if len(data) > MAX_REFERENCE_IMAGE_BYTES:
+        raise HTTPException(400, "作品超过参考素材大小限制")
+    return f"data:{mime};base64,{base64.b64encode(data).decode()}", kind
+
+
 async def _submit_web(kind, req, owner_id, key):
+    media = None
+    media_kind = None
+    if req.reference_media:
+        media, media_kind = await asyncio.to_thread(_owned_media_data_url, owner_id, req.reference_media)
     if kind == "video":
-        return await _queue_video(VideoRequest(**req.model_dump()), owner_id)
-    image = ImageRequest(prompt=req.prompt, size=req.size, timeout=600, reference_image=req.reference_image)
+        payload = {"prompt": req.prompt, "size": req.size, "duration": req.duration,
+                   "video_mode": req.video_mode}
+        if media and media_kind == "video":
+            if req.video_mode not in ("edit", "extend"):
+                raise HTTPException(400, "修改视频需要指定编辑或续拍")
+            payload["videos"] = [media]
+        elif media and media_kind == "image":
+            payload["reference_image"] = media
+        elif req.reference_image:
+            payload["reference_image"] = req.reference_image
+        return await _queue_video(VideoRequest(**payload), owner_id)
+    reference = req.reference_image
+    prompt = req.prompt
+    if media:
+        if media_kind != "image":
+            raise HTTPException(400, "修改图片需要一张图片作品")
+        reference = media
+    if req.edit:
+        if not reference:
+            raise HTTPException(400, "修改图片需要原来的图片")
+        # Muse Image 2 edits by receiving the previous image again. The API keeps
+        # no thread history, so the stored result is the source of the next edit.
+        prompt = ("请编辑 @Image1：只按下面的要求修改这张图，没有提到的内容保持原样。"
+                  + prompt)
+    image = ImageRequest(prompt=prompt, size=req.size, timeout=600, reference_image=reference)
     return await asyncio.to_thread(_submit_image_web, image, key, owner_id)
 
 
@@ -3971,6 +4082,8 @@ async def _startup():
     if _seed_overload_from_tasks(store.list_tasks(200)):
         log.warning("【并行生成】最近的任务遇到过 muse.ai 过载，视频将先按并行模式生成")
     _init_api_key()
+    log.info("生成并发：配置 %s，本机安全上限 %s，实际槽位 %s。每个任务使用独立 Chromium 上下文，同一账号不会并行。",
+             CFG.max_concurrency, safe_concurrency_cap(), GEN_LOCK.limit)
     asyncio.create_task(_keepalive_loop())
 
 

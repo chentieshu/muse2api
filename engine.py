@@ -431,6 +431,7 @@ class MuseEngine:
         self._download_dirs: set[str] = set()
         self.proxy_resolver = None
         self._last_http_renew: dict[str, float] = {}
+        self._renew_lock = threading.Lock()
         self._log = None
         os.makedirs(cfg.profile_dir, exist_ok=True)
 
@@ -1224,8 +1225,14 @@ class MuseEngine:
         if last_map is None:
             last_map = {}
             self._last_http_renew = last_map
+        renew_lock = getattr(self, "_renew_lock", None)
+        if renew_lock is None:
+            renew_lock = threading.Lock()
+            self._renew_lock = renew_lock
         now_ts = time.time()
-        if not account_id or (now_ts - last_map.get(account_id, 0) > 600):
+        with renew_lock:
+            last_renew = last_map.get(account_id, 0) if account_id else 0
+        if not account_id or (now_ts - last_renew > 600):
             try:
                 renewed = self.renew_session_http(cookies, expires, wake_vm=True,
                                                   **({"proxy": proxy} if proxy else {}))
@@ -1234,7 +1241,8 @@ class MuseEngine:
                 if renewed.get("cookies_exp"):
                     expires = renewed["cookies_exp"]
                 if account_id:
-                    last_map[account_id] = now_ts
+                    with renew_lock:
+                        last_map[account_id] = now_ts
             except (MuseAuthError, MuseProxyError):
                 raise
             except MuseSessionUnavailable as e:
@@ -1244,7 +1252,8 @@ class MuseEngine:
                     if e.rotated:
                         self._report_rotated_cookies(account_id, cookies, expires)
                 if account_id:
-                    last_map[account_id] = now_ts
+                    with renew_lock:
+                        last_map[account_id] = now_ts
                 log.warning("预续签 /api/session 未分配工作区（继续用%s cookie 加载页面）: %s",
                             "轮换后的新" if e.rotated else "现有", e)
             except Exception as e:
@@ -1697,7 +1706,7 @@ class MuseEngine:
         t_start = time.time()
         stable_src, stable_n = "", 0
         last_txt, txt_stable = "", 0
-        claim_txt, claim_since = "", 0.0
+        claim_txt, claim_since = "", None
         refusal_last, refusal_stable = "", 0
         quota_last, quota_stable = "", 0
         seen_stop = False
@@ -1712,7 +1721,6 @@ class MuseEngine:
         while time.time() < deadline:
             if stop_event is not None and stop_event.is_set():
                 raise MuseGenerationError("客户端已断开连接，终止生成任务")
-            time.sleep(0.6)
             self._scroll_bottom()
             atts = self.attachments()
             # 严格按期望类型挑选附件，绝不接受跨模态兜底（如将视频请求降级为图片封面）
@@ -1873,7 +1881,7 @@ class MuseEngine:
                         option_clicks += 1
                         option_txt, option_stable = "", 0
                         last_txt, txt_stable = "", 0
-                        claim_txt, claim_since = "", 0.0
+                        claim_txt, claim_since = "", None
                         refusal_last, refusal_stable = "", 0
                         log.info("【视频通道】助手只回了文字并给出通道选项，已自动点击: %s", clicked)
             else:
@@ -1916,13 +1924,13 @@ class MuseEngine:
 
                 # Media-status text can precede a real attachment; do not fail on it.
                 # Completion claims ("成品好了"/"视频已生成") with no media card yet get a
-                # bounded 30s grace window (still polled every 0.6s) so late cards mount
+                # bounded 30s grace window (still polled every 0.5s) so late cards mount
                 # immediately while genuinely missing attachments fail over cleanly.
                 if (not pending_card and media_att_cnt <= base_att_cnt
                         and self._media_completion_claim(cur_txt)):
                     txt_stable = 0
                     if cur_txt == claim_txt:
-                        if claim_since and time.time() - claim_since >= self._COMPLETION_CLAIM_GRACE_SEC:
+                        if claim_since is not None and time.time() - claim_since >= self._COMPLETION_CLAIM_GRACE_SEC:
                             clean = self._clean_model_text(cur_txt)
                             raise MuseGenerationError(
                                 f"模型宣称成品已生成但超过 {int(self._COMPLETION_CLAIM_GRACE_SEC)} 秒未出现媒体附件，终止等待并重试: {clean}"
@@ -1930,7 +1938,7 @@ class MuseEngine:
                     else:
                         claim_txt, claim_since = cur_txt, time.time()
                 else:
-                    claim_txt, claim_since = "", 0.0
+                    claim_txt, claim_since = "", None
                     is_media_report = self._media_status_pending(cur_txt) or (
                         pending_card and not self._media_service_busy(cur_txt)
                         and not re.search(r"失败|无法|不能|不支持|未能|failed|unable|cannot", cur_txt, re.I))
@@ -1962,7 +1970,7 @@ class MuseEngine:
             else:
                 txt_stable = 0
                 quota_last, quota_stable = "", 0
-                claim_txt, claim_since = "", 0.0
+                claim_txt, claim_since = "", None
 
             # Muse accepted the click but never created a thread. Requiring a completed
             # Stop-button lifecycle, an idle page, no messages/attachments and /thread/new
@@ -1973,6 +1981,7 @@ class MuseEngine:
                     and elapsed >= 180.0 and time.time() - last_activity >= 90.0):
                 raise MuseGenerationError(
                     "Muse 未建立视频任务线程，页面在提交结束后持续无响应（已提前停止等待）")
+            time.sleep(0.3 if expect == "image" else 0.5)
         return None
 
     # ---------------- 视频查看器 / 通道选项 ----------------
@@ -2519,7 +2528,7 @@ class MuseEngine:
             if info.get("ok"):
                 return base64.b64decode(info["b64"]), info.get("mime", ""), info.get("url", "")
             last = info.get("err", "未知")
-            time.sleep(2)
+            time.sleep(0.35)
         raise MuseGenerationError(f"未能取回生成结果: {last}")
 
     # ---------------- 原图（#62）----------------
@@ -2579,20 +2588,19 @@ class MuseEngine:
         best, stable = None, 0
         deadline = time.time() + timeout
         while time.time() < deadline:
-            time.sleep(0.5)
             try:
                 raw = self.page.js(self._VIEWER_IMG_JS % (json.dumps(src), w, json.dumps(stale)))
                 cur = json.loads(raw) if raw else None
             except Exception:  # noqa: BLE001
                 cur = None
-            if not cur:
-                continue
-            if best and cur["src"] == best["src"]:
-                stable += 1
-            else:
-                best, stable = cur, 0
-            if stable >= 2:     # the same larger picture for about a second: fully loaded
-                break
+            if cur:
+                if best and cur["src"] == best["src"]:
+                    stable += 1
+                else:
+                    best, stable = cur, 0
+                if stable >= 2:     # the same larger picture across consecutive polls: fully loaded
+                    break
+            time.sleep(0.15)
         if not best:
             log.warning("查看器里没有出现比 %sx%s 更大的图片，先返回缩略图", w, h)
         return best
@@ -2636,7 +2644,7 @@ class MuseEngine:
                         return
                 except Exception:  # noqa: BLE001
                     return
-                time.sleep(0.2)
+                time.sleep(0.05)
         try:
             self.page.js(self._CLOSE_VIEWER_JS)
         except Exception:  # noqa: BLE001

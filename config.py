@@ -40,6 +40,43 @@ def _env(key: str, default: str) -> str:
     return os.environ.get(key, default)
 
 
+def host_mem_total_mib() -> float | None:
+    """Return host RAM in MiB, or None when the kernel does not expose it."""
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) / 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def safe_concurrency_cap(mem_mib: float | None = None) -> int:
+    """Upper bound for simultaneous Chromium contexts on this host.
+
+    One Chromium process can drive several isolated account contexts. Measured
+    on this engine, each extra loaded context costs about 320 MiB. A 2 GiB host
+    can hold two contexts; a third approaches the machine limit once the Python
+    service is included. Operators may still set MUSE2API_CONCURRENCY lower.
+    """
+    mem = host_mem_total_mib() if mem_mib is None else mem_mib
+    if mem is None:
+        return 8
+    if mem <= 1536:
+        return 1
+    if mem <= 3072:
+        return 2
+    if mem <= 6144:
+        return 3
+    return 8
+
+
+def effective_concurrency(configured: int | None = None, mem_mib: float | None = None) -> int:
+    wanted = CFG.max_concurrency if configured is None else max(1, int(configured))
+    return max(1, min(wanted, safe_concurrency_cap(mem_mib)))
+
+
 def _detect_chromium() -> str:
     """优先使用 MUSE2API_CHROMIUM；若未设置或路径不存在，则自动探测系统已安装的 Chromium/Chrome。"""
     configured = os.environ.get("MUSE2API_CHROMIUM", "").strip()
@@ -109,6 +146,8 @@ class Config:
     video_timeout: int = field(default_factory=lambda: int(_env("MUSE2API_VIDEO_TIMEOUT", "600")))
     chat_timeout: int = field(default_factory=lambda: int(_env("MUSE2API_CHAT_TIMEOUT", "300")))
     max_concurrency: int = field(default_factory=lambda: max(1, int(_env("MUSE2API_CONCURRENCY", "8"))))
+    # Queued canvas/API image jobs. Execution still follows max_concurrency and the account pool.
+    image_queue_limit: int = field(default_factory=lambda: max(8, int(_env("MUSE2API_IMAGE_QUEUE", "32"))))
 
     # 参考图输入默认只允许调用方直接提供数据和公网 URL。
     # 仅可信单用户部署可显式设为 1 恢复服务器本地文件或私网抓取。

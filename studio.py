@@ -105,6 +105,11 @@ class Creation(BaseModel):
     duration: int = Field(default=5, ge=4, le=30)
     reference_image: str | None = Field(default=None, max_length=6666700,
                                         pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$")
+    # Owned canvas result, resolved on the server so a finished video need not
+    # be re-uploaded from the browser. This is the source for a Muse edit.
+    reference_media: str | None = Field(default=None, pattern=r"^/api/media/[A-Za-z0-9_.-]+$")
+    edit: bool = False
+    video_mode: str | None = Field(default=None, pattern=r"^(edit|extend)$")
 
 
 class Studio:
@@ -449,7 +454,7 @@ def install(app, site, store, submit, media, thumbnail):
     async def create(kind: str, req: Creation, request: Request, user=Depends(site.user)):
         if kind not in ("image", "video") or not user[kind]:
             raise HTTPException(403, "没有该生成权限，请联系总管理员")
-        site.limit("create:" + user["id"], 20, 60)
+        site.limit("create:" + user["id"], 60, 60)
         if kind == "image" and req.size == "21:9":
             raise HTTPException(400, "不支持该图片比例")
         try:

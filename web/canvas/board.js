@@ -456,6 +456,8 @@ class CreationBoard extends HTMLElement {
       case 'capture': f.capture(item);break;
       case 'download': f.download(item);break;
       case 'animate': case 'reference': c.reference(item,cmd==='animate');break;
+      case 'revise': c.revise(item);break;
+      case 'revise-video': c.revise(item);break;
       case 'reuse': c.reuse(f.details(item));break;
       case 'info': case 'pause': case 'resume': {
         const job=this.jobs.get(item?.id);

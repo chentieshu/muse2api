@@ -150,7 +150,8 @@ class CanvasComposer {
     if (save) this.board.save();
   }
   showRef() {
-    const ref=this.current.ref,src=ref&&this.board.frames.source(ref);
+    const ref=this.current.ref, raw=ref&&(this.board.frames.source(ref)||ref.url);
+    const src=raw && ref.kind==='video' ? raw.replace(/\/thumbnail$/,'')+'/thumbnail' : raw;
     const slot=this.q('.mc-ref');
     slot.hidden=!src;
     this.q('.mc-import').hidden=!!src;
@@ -162,7 +163,10 @@ class CanvasComposer {
       if (ref) this.warn('原参考图已不可用，请重新选择。');
     }
     this.showRole();
-    this.q('.mc-model small').textContent=this.kind==='video'?(src?'图生视频':'文生视频'):(src?'图生图':'文生图');
+    const editing=!!this.current.edit;
+    this.q('.mc-model small').textContent=this.kind==='video'
+      ?(this.current.videoMode==='edit'?'修改视频':src?'图生视频':'文生视频')
+      :(editing?'修改图片':src?'图生图':'文生图');
   }
   showRole() {
     const available=!this.q('.mc-ref').hidden,video=available && this.kind==='video';
@@ -192,6 +196,8 @@ class CanvasComposer {
   }
   clearRef() {
     this.current.ref=null;
+    this.current.edit=false;
+    this.current.videoMode=null;
     if (this.kind==='video') this.prompt(this.withoutRole(),this.current.starter);
     this.showRef();this.warn();this.board.save();
   }
@@ -252,6 +258,37 @@ class CanvasComposer {
     if (asReference) this.reference(item);
     else this.board.toast('图片已放入画布');
   }
+  revise(item) {
+    const info=this.board.frames.details(item);
+    const src=this.board.frames.source(item);
+    if (!src) return this.board.toast('请选择可用的作品');
+    if (info.kind==='video') {
+      if (!this.allowed.video) return this.board.toast('当前账号尚未开通视频权限');
+      this.mode('video');
+      this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
+        file:item.file,kind:'video',url:src};
+      this.current.videoMode='edit';
+      this.current.edit=false;
+      if (info.duration) { this.current.duration=info.duration; this.setTime(); }
+      if (info.size) this.ratio(info.size);
+      if (!this.current.prompt || this.current.starter)
+        this.prompt('修改 @Video1，不要续拍。说明要改什么，并写明其余画面、动作和声音保持不变。', true);
+    } else if (info.kind==='image') {
+      if (!this.allowed.image) return this.board.toast('当前账号尚未开通图片权限');
+      this.mode('image');
+      this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
+        file:item.file,kind:'image',url:src};
+      this.current.edit=true;
+      this.current.videoMode=null;
+      if (info.size) this.ratio(info.size);
+      if (!this.current.prompt || this.current.starter)
+        this.prompt('只修改我指出的地方，其余保持原样。', true);
+    } else return this.board.toast('请选择一张图片或一段视频');
+    this.board.pickMode(false);
+    this.board.openPanel();
+    this.showRef(); this.warn(); this.board.save();
+    this.text.focus({preventScroll:true});
+  }
   reference(item,animate=false) {
     if (animate) {
       if (!this.allowed.video) return;
@@ -261,7 +298,9 @@ class CanvasComposer {
     if (info.kind!=='image' || !this.board.frames.source(item)) return this.board.toast('请选择可用的图片');
     this.board.pickMode(false);
     this.board.openPanel();
-    this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),file:item.file};
+    this.current.edit=false;
+    this.current.videoMode=null;
+    this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),file:item.file,kind:'image'};
     if (info.size && (!this.current.prompt || this.current.starter)) this.ratio(info.size);
     if (animate && item.type==='sample' && (!this.current.prompt||this.current.starter)) this.prompt(info.motion,true);
     this.showRef(); this.warn(); this.board.save();
@@ -334,22 +373,34 @@ class CanvasComposer {
     if (!ref && /@Image1\b|\[图1\]/i.test(prompt)) return this.warn('提示词引用了图片，请先选择参考图。');
     this.busy=true;this.buttons();
     try {
-      let reference;
+      let reference, referenceMedia;
       if (ref) {
-        const src=this.board.frames.source(ref);
-        if (!src || !(src.startsWith('data:image/webp;base64,')||/^\/api\/media\/[\w.-]+$/.test(src)||ref.file)) throw Error('参考图已不可用，请重新选择。');
-        let file=ref.file;
-        if (!file) {
-          const response=await fetch(src,{redirect:'error',signal:AbortSignal.timeout(20000)});
-          if (!response.ok || Number(response.headers.get('content-length'))>5000000) throw Error('请换用 5 MB 以内的参考图。');
-          file=await response.blob();
+        const src=this.board.frames.source(ref) || ref.url;
+        const videoEdit=kind==='video' && (ref.kind==='video' || current.videoMode==='edit');
+        if (videoEdit) {
+          if (!src || !/^\/api\/media\/[\w.-]+$/.test(src)) throw Error('只能修改已经保存在作品里的视频。');
+          referenceMedia=src;
+        } else {
+          if (!src || !(src.startsWith('data:image/webp;base64,')||/^\/api\/media\/[\w.-]+$/.test(src)||ref.file)) throw Error('参考图已不可用，请重新选择。');
+          if (current.edit && /^\/api\/media\/[\w.-]+$/.test(src) && !ref.file) referenceMedia=src;
+          else {
+            let file=ref.file;
+            if (!file) {
+              const response=await fetch(src,{redirect:'error',signal:AbortSignal.timeout(20000)});
+              if (!response.ok || Number(response.headers.get('content-length'))>5000000) throw Error('请换用 5 MB 以内的参考图。');
+              file=await response.blob();
+            }
+            reference=await this.board.readImage(file);
+          }
         }
-        reference=await this.board.readImage(file);
       }
       if (current!==this.current || current.prompt.trim()!==prompt || current.size!==size ||
           current.duration!==duration || current.ref!==ref || !this.allowed[kind]) return this.warn('内容已更改，请确认后再生成。');
       const accepted=this.board.onCreate({kind,prompt,size,reference_image:reference,
-        ...(kind==='video'?{duration}:{})},this.editing||ref?.id,ref);
+        ...(referenceMedia?{reference_media:referenceMedia}:{}),
+        ...(current.edit?{edit:true}:{}),
+        ...(kind==='video'?{duration}:{}),
+        ...(kind==='video' && current.videoMode?{video_mode:current.videoMode}:{})},this.editing||ref?.id,ref);
       if (accepted) {this.reset();this.board.save(true);this.board.collapseMobile();}
     } catch(e) { this.warn(e.message || '参考图读取失败，请重新选择。'); }
     finally {this.busy=false;this.buttons();}

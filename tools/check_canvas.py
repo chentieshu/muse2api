@@ -71,7 +71,7 @@ def run(tmp, screenshots):
                   const delay = window.setTimeout, now = Date.now;
                   Date.now = () => now()+Number(sessionStorage.getItem('offset'));
                   window.setTimeout = (fn,ms,...args) =>
-                    delay(fn,[3000,5000,6000,12000,15000].includes(ms)?200:ms,...args);
+                    delay(fn,[600,900,1000,1400,2000,4000,8000,15000].includes(ms)?200:ms,...args);
                 """)
                 page.route("**/*", lambda route: route.continue_()
                            if route.request.url.startswith(base+"/") else route.abort())
