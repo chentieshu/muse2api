@@ -18,7 +18,7 @@ from argon2.exceptions import VerificationError
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 COOKIE = "muse_studio"
 SESSION_SECONDS = 7 * 86400
@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS assets(
  name TEXT PRIMARY KEY, uid TEXT REFERENCES users(id), job TEXT, kind TEXT, created INTEGER);
 CREATE INDEX IF NOT EXISTS user_assets ON assets(uid,created DESC);
 CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT);
+CREATE TABLE IF NOT EXISTS canvas(
+ uid TEXT PRIMARY KEY REFERENCES users(id), payload TEXT NOT NULL, updated INTEGER NOT NULL);
 """
 
 
@@ -105,11 +107,46 @@ class Creation(BaseModel):
     duration: int = Field(default=5, ge=4, le=30)
     reference_image: str | None = Field(default=None, max_length=6666700,
                                         pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$")
+    reference_images: list[str] | None = Field(default=None, max_length=10)
     # Owned canvas result, resolved on the server so a finished video need not
     # be re-uploaded from the browser. This is the source for a Muse edit.
     reference_media: str | None = Field(default=None, pattern=r"^/api/media/[A-Za-z0-9_.-]+$")
+    reference_media_list: list[str] | None = Field(default=None, max_length=10)
     edit: bool = False
     video_mode: str | None = Field(default=None, pattern=r"^(edit|extend)$")
+
+    @field_validator("reference_images")
+    @classmethod
+    def check_reference_images(cls, value):
+        if value is None:
+            return value
+        pattern = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$")
+        for index, item in enumerate(value):
+            if not isinstance(item, str) or len(item) > 6666700 or not pattern.match(item):
+                raise ValueError(f"reference_images[{index}] 不是有效的参考图")
+        return value
+
+    @field_validator("reference_media_list")
+    @classmethod
+    def check_reference_media_list(cls, value):
+        if value is None:
+            return value
+        pattern = re.compile(r"^/api/media/[A-Za-z0-9_.-]+$")
+        for index, item in enumerate(value):
+            if not isinstance(item, str) or not pattern.match(item):
+                raise ValueError(f"reference_media_list[{index}] 不是有效的作品引用")
+        return value
+
+
+class CanvasState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = 1
+    title: str = Field(default="未命名画布", max_length=46)
+    savedAt: int | None = None
+    camera: dict | None = None
+    kind: str | None = None
+    drafts: dict | None = None
+    items: list | None = None
 
 
 class Studio:
@@ -319,9 +356,37 @@ class BrowserBoundary:
         await self.app(scope, receive, private)
 
 
-def task_view(task):
+def queue_ahead(store, task) -> int:
+    """Count unfinished jobs created before this one. Never include other prompts."""
+    if not task or task.get("status") != "queued":
+        return 0
+    created = task.get("created_at") or 0
+    tid = task.get("id")
+    ahead = 0
+    for other in store.tasks.values():
+        if other.get("id") == tid:
+            continue
+        if other.get("status") not in ("queued", "processing"):
+            continue
+        other_created = other.get("created_at") or 0
+        if other_created < created or (other_created == created and str(other.get("id") or "") < str(tid or "")):
+            ahead += 1
+    return ahead
+
+
+def task_view(task, store=None):
     row = {k: task.get(k) for k in (
         "id", "kind", "prompt", "size", "duration", "status", "created_at", "updated_at", "has_reference")}
+    for key in ("source_media", "video_mode", "edit", "reference_media_list"):
+        if task.get(key) not in (None, "", [], False):
+            row[key] = task.get(key)
+    if row["status"] == "queued" and store is not None:
+        ahead = queue_ahead(store, task)
+        row["queue_ahead"] = ahead
+        row["wait_reason"] = (f"前面还有 {ahead} 个任务" if ahead
+                              else "正在等待空闲生成资源")
+    elif row["status"] == "processing":
+        row["wait_reason"] = "正在生成"
     if row["status"] == "completed":
         name = (task.get("result") or {}).get("filename")
         if valid_name(name):
@@ -468,7 +533,7 @@ def install(app, site, store, submit, media, thumbnail):
         with site.db() as db:
             ids = db.execute("SELECT id FROM jobs WHERE uid=? ORDER BY created DESC,rowid DESC",
                              (user["id"],)).fetchall()
-        return {"tasks": [task_view(t) for row in ids if (t := store.get_task(row["id"]))
+        return {"tasks": [task_view(t, store) for row in ids if (t := store.get_task(row["id"]))
                           and t.get("owner_id") == user["id"]]}
 
     @app.get("/api/tasks/{tid}")
@@ -476,7 +541,7 @@ def install(app, site, store, submit, media, thumbnail):
         item = store.get_task(tid)
         if not item or item.get("owner_id") != user["id"]:
             raise HTTPException(404, "未找到任务")
-        return task_view(item)
+        return task_view(item, store)
 
     @app.get("/api/media")
     def files(user=Depends(site.user)):
@@ -491,9 +556,41 @@ def install(app, site, store, submit, media, thumbnail):
             item = dict(r, url=web_url(r["name"]))
             task = store.get_task(r["job"])
             if task and task.get("owner_id") == user["id"]:
-                item.update(task_view(task))
+                item.update(task_view(task, store))
             items.append(item)
         return {"media": items}
+
+    @app.get("/api/canvas")
+    def read_canvas(user=Depends(site.user)):
+        with site.db() as db:
+            row = db.execute("SELECT payload, updated FROM canvas WHERE uid=?",
+                             (user["id"],)).fetchone()
+        if not row:
+            return {"canvas": None}
+        try:
+            payload = __import__("json").loads(row["payload"])
+        except ValueError:
+            return {"canvas": None}
+        if not isinstance(payload, dict):
+            return {"canvas": None}
+        payload["savedAt"] = row["updated"]
+        return {"canvas": payload}
+
+    @app.put("/api/canvas")
+    def write_canvas(req: CanvasState, user=Depends(site.user)):
+        import json
+        payload = req.model_dump()
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded.encode()) > 8_000_000:
+            raise HTTPException(413, "画布状态过大，请减少导入原图后再同步")
+        stamp = now()
+        payload["savedAt"] = stamp
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        with site.db() as db:
+            db.execute("""INSERT INTO canvas(uid,payload,updated) VALUES(?,?,?)
+                ON CONFLICT(uid) DO UPDATE SET payload=excluded.payload, updated=excluded.updated""",
+                       (user["id"], encoded, stamp))
+        return {"ok": True, "savedAt": stamp}
 
     @app.get("/api/media/{name}")
     @app.head("/api/media/{name}")

@@ -70,7 +70,8 @@ from store import (
     needs_one_tap_renewal,
 )
 from generation_timing import QueuePolicy, QueueSettings, TaskTiming
-from proxy import normalize_server, request_proxy_context, split_proxy_url
+from proxy import (default_egress_proxy, effective_account_proxy, normalize_server,
+                   parse_proxy_url, request_proxy_context, split_proxy_url)
 from cookie_refresh import (CookieRefreshChallenge, CookieRefreshError,
                             refresh_account_cookies)
 from thumbnails import (VIDEO_FORMATS, ThumbnailUnavailable, clear_thumbnail,
@@ -143,7 +144,8 @@ app.add_middleware(studio.BrowserBoundary, public_base=CFG.public_base)
 
 store = Store(CFG)
 engine = MuseEngine(CFG)
-engine.proxy_resolver = lambda aid: (store.get_account(aid) or {}).get("proxy")
+engine.proxy_resolver = lambda aid: effective_account_proxy(
+    (store.get_account(aid) or {}).get("proxy"))
 
 
 class ConcurrencyLock:
@@ -281,7 +283,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 def _bind_account_proxy(account: dict):
     """Pin the selected account's route for the whole operation, including retries."""
     if hasattr(engine, "_ensure_local"):
-        engine._ensure_local().proxy_snapshot = copy.deepcopy(account.get("proxy")) or None
+        engine._ensure_local().proxy_snapshot = copy.deepcopy(
+            effective_account_proxy(account.get("proxy")))
 
 
 def _clear_account_proxy():
@@ -296,7 +299,7 @@ def _account_proxy(account: dict):
         local = engine._ensure_local()
         if hasattr(local, "proxy_snapshot"):
             return local.proxy_snapshot
-    return account.get("proxy")
+    return effective_account_proxy(account.get("proxy"))
 
 
 @contextmanager
@@ -2102,7 +2105,8 @@ async def _queue_video(req: VideoRequest, owner_id=None):
     ref_images = await asyncio.to_thread(
         _prepare_reference_images, _video_references(req))
     kinds = _reference_kinds(ref_images)
-    if (req.video_mode or "").strip().lower() in ("edit", "restyle", "编辑"):
+    if (req.video_mode or "").strip().lower() in (
+            "edit", "restyle", "编辑", "extend", "continue", "续拍", "延长"):
         ref_images, kinds = videos_first(ref_images, kinds)
 
     prompt = build_video_prompt(req, kinds)
@@ -2879,9 +2883,10 @@ def add_account(req: AccountRequest, _=Depends(site.owner)):
     if not added:
         raise HTTPException(400, "未解析到任何 cookie，请检查格式")
 
-    if proxy:
+    chosen = proxy or default_egress_proxy()
+    if chosen:
         for account in added:
-            store.update_account(account["id"], proxy=proxy)
+            store.update_account(account["id"], proxy=chosen)
 
     # 只要有一个账号把核心 cookie 凑齐就算通过（批量时按整体判断）
     missing = [n for n in ESSENTIAL_COOKIES
@@ -3694,6 +3699,17 @@ def _github_update_transport(token: str = "") -> tuple[str, str, int]:
         _read_env_key("MUSE2API_GITHUB_UPDATE_PROXY")
         or _read_env_key("GITHUB_UPDATE_PROXY")
     ).strip()
+    if not update_proxy:
+        fallback = default_egress_proxy()
+        if fallback:
+            # Keep GitHub checks on the same fail-closed egress as Muse traffic.
+            update_proxy = fallback["server"]
+            if fallback.get("username") or fallback.get("password"):
+                from urllib.parse import quote
+                auth = quote(fallback.get("username", ""), safe="") + ":" + quote(
+                    fallback.get("password", ""), safe="")
+                parsed = fallback["server"].split("://", 1)
+                update_proxy = f"{parsed[0]}://{auth}@{parsed[1]}"
     try:
         timeout = max(4, int(_read_env_key("MUSE2API_GITHUB_TIMEOUT") or "12"))
     except ValueError:
@@ -3703,15 +3719,26 @@ def _github_update_transport(token: str = "") -> tuple[str, str, int]:
 
 def _github_update_get(url: str, *, token: str = "", timeout: int | None = None,
                        headers: dict | None = None, params: dict | None = None):
-    """Fetch a GitHub update URL with optional updater-only proxy or mirror prefix (with direct fallback)."""
+    """Fetch a GitHub update URL with optional updater-only proxy or mirror prefix.
+
+    When a default egress proxy is configured, origin fetches stay on that proxy.
+    Mirror failure does not fall back to the host's direct IP.
+    """
     import requests
     prefix, update_proxy, default_timeout = _github_update_transport(token=token)
     req_timeout = timeout if timeout is not None else default_timeout
     base_kw: dict[str, Any] = {"timeout": req_timeout}
     if params is not None:
         base_kw["params"] = params
+    proxy_dict = None
     if update_proxy:
-        base_kw["proxies"] = {"http": update_proxy, "https": update_proxy}
+        try:
+            proxy_dict = parse_proxy_url(update_proxy)
+        except ValueError:
+            if default_egress_proxy():
+                proxy_dict = default_egress_proxy()
+            else:
+                base_kw["proxies"] = {"http": update_proxy, "https": update_proxy}
     if prefix:
         mirror_headers = dict(headers or {})
         if not (
@@ -3723,14 +3750,25 @@ def _github_update_get(url: str, *, token: str = "", timeout: int | None = None,
         if mirror_headers:
             mirror_kw["headers"] = mirror_headers
         try:
-            resp = requests.get(f"{prefix}/{url}", **mirror_kw)
+            if proxy_dict:
+                with request_proxy_context(proxy_dict) as proxy_options:
+                    resp = requests.get(f"{prefix}/{url}", **mirror_kw, **proxy_options)
+            else:
+                resp = requests.get(f"{prefix}/{url}", **mirror_kw)
             if getattr(resp, "status_code", 200) < 400:
                 return resp
         except Exception:
-            pass
+            if proxy_dict or default_egress_proxy():
+                # Stay on the configured egress; origin retry below still uses it.
+                pass
+            else:
+                pass
     direct_kw = dict(base_kw)
     if headers is not None:
         direct_kw["headers"] = headers
+    if proxy_dict:
+        with request_proxy_context(proxy_dict) as proxy_options:
+            return requests.get(url, **direct_kw, **proxy_options)
     return requests.get(url, **direct_kw)
 
 
@@ -4017,38 +4055,91 @@ def _owned_media_data_url(owner_id: str, media_path: str) -> tuple[str, str]:
     return f"data:{mime};base64,{base64.b64encode(data).decode()}", kind
 
 
-async def _submit_web(kind, req, owner_id, key):
-    media = None
-    media_kind = None
+def _studio_media_paths(req) -> list[str]:
+    paths = []
     if req.reference_media:
-        media, media_kind = await asyncio.to_thread(_owned_media_data_url, owner_id, req.reference_media)
+        paths.append(req.reference_media)
+    for path in req.reference_media_list or []:
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
+def _studio_data_images(req) -> list[str]:
+    images = []
+    if req.reference_image:
+        images.append(req.reference_image)
+    images.extend(req.reference_images or [])
+    return images
+
+
+def _annotate_studio_task(result, req, source_media, media_paths):
+    tid = None
+    if isinstance(result, dict):
+        tid = result.get("id") or result.get("task_id")
+    elif isinstance(result, JSONResponse):
+        try:
+            tid = json.loads(result.body).get("id")
+        except Exception:  # noqa: BLE001
+            tid = None
+    if not tid:
+        return result
+    changes = {}
+    if source_media:
+        changes["source_media"] = source_media
+    if media_paths:
+        changes["reference_media_list"] = media_paths
+        changes["has_reference"] = True
+    if req.video_mode:
+        changes["video_mode"] = req.video_mode
+    if req.edit:
+        changes["edit"] = True
+    if changes:
+        store.update_task(tid, **changes)
+    return result
+
+
+async def _submit_web(kind, req, owner_id, key):
+    media_paths = _studio_media_paths(req)
+    data_images = _studio_data_images(req)
+    if len(media_paths) + len(data_images) > MAX_REFERENCE_IMAGES:
+        raise HTTPException(400, f"参考素材最多 {MAX_REFERENCE_IMAGES} 个")
+    owned = []
+    for path in media_paths:
+        media, media_kind = await asyncio.to_thread(_owned_media_data_url, owner_id, path)
+        owned.append((path, media, media_kind))
+    source_media = owned[0][0] if owned else None
     if kind == "video":
         payload = {"prompt": req.prompt, "size": req.size, "duration": req.duration,
                    "video_mode": req.video_mode}
-        if media and media_kind == "video":
+        videos = [media for _path, media, media_kind in owned if media_kind == "video"]
+        images = [media for _path, media, media_kind in owned if media_kind == "image"]
+        images.extend(data_images)
+        if videos:
             if req.video_mode not in ("edit", "extend"):
                 raise HTTPException(400, "修改视频需要指定编辑或续拍")
-            payload["videos"] = [media]
-        elif media and media_kind == "image":
-            payload["reference_image"] = media
-        elif req.reference_image:
-            payload["reference_image"] = req.reference_image
-        return await _queue_video(VideoRequest(**payload), owner_id)
-    reference = req.reference_image
+            payload["videos"] = videos
+        if images:
+            payload["images"] = images
+        result = await _queue_video(VideoRequest(**payload), owner_id)
+        return _annotate_studio_task(result, req, source_media, media_paths)
     prompt = req.prompt
-    if media:
-        if media_kind != "image":
-            raise HTTPException(400, "修改图片需要一张图片作品")
-        reference = media
+    images = [media for _path, media, media_kind in owned if media_kind == "image"]
+    if any(media_kind != "image" for _path, _media, media_kind in owned):
+        raise HTTPException(400, "修改图片需要一张图片作品")
+    images.extend(data_images)
     if req.edit:
-        if not reference:
+        if not images:
             raise HTTPException(400, "修改图片需要原来的图片")
         # Muse Image 2 edits by receiving the previous image again. The API keeps
         # no thread history, so the stored result is the source of the next edit.
         prompt = ("请编辑 @Image1：只按下面的要求修改这张图，没有提到的内容保持原样。"
                   + prompt)
-    image = ImageRequest(prompt=prompt, size=req.size, timeout=600, reference_image=reference)
-    return await asyncio.to_thread(_submit_image_web, image, key, owner_id)
+    image = ImageRequest(prompt=prompt, size=req.size, timeout=600,
+                         images=images or None,
+                         reference_image=None if images else req.reference_image)
+    result = await asyncio.to_thread(_submit_image_web, image, key, owner_id)
+    return _annotate_studio_task(result, req, source_media, media_paths)
 
 
 def _submit_image_web(image, key, owner_id):

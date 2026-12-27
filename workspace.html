@@ -336,6 +336,13 @@ creation-board:not(.mc-collapsed) .mc-dock{display:flex}
 .mc-ref :is(small,b){white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis}
 .mc-ref b{font-size:12px;margin-bottom:3px}
 .mc-ref button{padding:0 3px}
+.mc-refs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mc-refs span{display:flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px;border:1px solid #3a3a43;border-radius:8px;background:#24252b;font-size:12px}
+.mc-refs img{width:28px;height:28px;object-fit:cover;border-radius:4px}
+.mc-compare{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(92vw,980px)}
+.mc-compare figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.mc-compare img,.mc-compare video{max-width:100%;max-height:70vh;background:#111}
+.mc-compare figcaption{font-size:12px;color:#c4c5ce}
 .mc-ratios{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
 .mc-ratios button{
   padding:7px 0 4px;display:grid;grid-template-rows:21px 16px;justify-items:center;
@@ -810,12 +817,13 @@ function canvasTemplate() {
               <button type="button" data-role="style" title="在提示词中指定视觉风格">风格</button>
             </div>
           </header>
-          <div class="mc-source">
+            <div class="mc-source">
             <div class="mc-ref" hidden>
               <img alt="当前参考图" draggable="false">
               <div><b></b><small>将在提交时作为参考图</small></div>
               ${b('clear','close','移除参考图')}
             </div>
+            <div class="mc-refs" hidden></div>
             <input type="file" hidden accept="image/png,image/jpeg,image/webp"/>
             <div class="mc-import">${b('add','upload','上传图片',true)}<i></i>${b('pick','target','从画布选择',true)}</div>
           </div>
@@ -1284,7 +1292,7 @@ class CanvasFrames {
       if (!this.urls.has(item.file)) this.urls.set(item.file,URL.createObjectURL(item.file));
       return this.urls.get(item.file);
     }
-    return this.board.jobs.get(item.id)?.url;
+    return this.board.jobs.get(item.id)?.url || item.url;
   }
   releaseUnused() {
     if (!this.urls.size) return;
@@ -1336,7 +1344,7 @@ class CanvasFrames {
       const title=this.title(item);
       const signature=JSON.stringify([item.type,item.index,item.name,job.phase,job.url,job.error,
         job.canPause,job.canResume,job.detail,job.size,job.duration,title,item.text,item.prompt,
-        item.ref?.id,item.unconfirmed,job.kind]);
+        item.ref?.id,item.unconfirmed,job.kind,job.waitReason,job.queueAhead,job.sourceMedia]);
       node.item=item;
       if (signature!==node.signature) {
         node.signature=signature;
@@ -1410,13 +1418,14 @@ class CanvasFrames {
       const active=job.phase && !['done','failed','paused'].includes(job.phase);
       const label=this.phase(job);
       const action=job.canPause?b('pause','pause','暂停查询',true):
-        job.canResume?b('resume','play','继续查询',true):job.phase==='failed'?b('reuse','edit','重新编辑',true):'';
+        job.canResume?b('resume','play','继续查询',true):job.phase==='failed'?
+          b('resubmit','reset','重新提交',true)+b('reuse','edit','重新编辑',true):'';
       stage.innerHTML=`<div class="mc-state"><div class="mc-placeholder">
          ${active?'<i class="mc-breathe"></i>':icon(job.phase==='paused'?'pause':'info')}
          <span role="status">${label}</span><span class="mc-time"></span>
          <small></small>${action}</div></div>`;
       const hint=stage.querySelector('small');
-      hint.textContent=job.error||({queued:'等待可用资源',generating:'可以继续编辑画布',retrying:'仅重新查询，不重复提交',
+      hint.textContent=job.error||job.waitReason||({queued:'等待可用资源',generating:'可以继续编辑画布',retrying:'仅重新查询，不重复提交',
         paused:'任务仍可能在运行',done:'请打开任务详情查看'}[job.phase]||'');
       hint.title=hint.textContent;
     }
@@ -1488,8 +1497,16 @@ class CanvasFrames {
     const ready=item.type==='sample'||item.type==='asset'||(job.phase==='done'&&job.url);
     const canWrite=composer.allowed.image||composer.allowed.video;
     const parts=[];
-    if (scene.selected.size>1) parts.push('<span>已选 '+scene.selected.size+' 项</span>',
-      b('focus','fit','适应所选'),b('tidy','grid','排列所选',true));
+    if (scene.selected.size>1) {
+      parts.push('<span>已选 '+scene.selected.size+' 项</span>',
+        b('focus','fit','适应所选'),b('tidy','grid','排列所选',true));
+      const readySelected=[...scene.selected].map(id=>scene.items.find(i=>i.id===id)).filter(item=>{
+        if (!item) return false;
+        const info=this.details(item);
+        return item.type==='sample'||item.type==='asset'||(info.phase==='done'&&info.url);
+      });
+      if (readySelected.length) parts.push(b('download-selected','download','下载所选',true));
+    }
     else if (item.type==='note') parts.push(b('edit-note','pencil','编辑便签',true),b('reuse','edit','填入提示词',true));
     else if (item.type==='draft') parts.push(b('edit-draft','edit','编辑草稿',true));
     else {
@@ -1501,9 +1518,12 @@ class CanvasFrames {
       if (ready && job.kind==='video' && canWrite) {
         parts.push(b('preview','camera','播放与取帧',true));
         if (composer.allowed.video) parts.push(b('revise-video','edit','修改视频',true));
+        if (composer.allowed.video) parts.push(b('extend-video','video','续拍',true));
       }
+      if (ready && (job.sourceMedia || item.parent))
+        parts.push(b('compare','expand','对照原作',true));
       if (job.prompt && composer.allowed[job.kind])
-        parts.push(job.phase==='failed'?b('reuse','edit','重新编辑',true):b('reuse','copy','复用提示词'));
+        parts.push(job.phase==='failed'?b('resubmit','reset','重新提交',true)+b('reuse','edit','重新编辑',true):b('reuse','copy','复用提示词'));
       if (ready) {
         if (job.kind!=='video'||!canWrite) parts.push(b('preview','expand','预览'));
         parts.push(b('download','download','下载'));
@@ -1577,6 +1597,60 @@ class CanvasFrames {
       (item.file.name||'frame.jpg'):'';
     a.click();
   }
+  downloadSelected() {
+    const items=this.board.scene.items.filter(item=>this.board.scene.selected.has(item.id));
+    let count=0;
+    for (const item of items) {
+      const info=this.details(item);
+      if (!(item.type==='sample'||item.type==='asset'||(info.phase==='done'&&info.url))) continue;
+      this.download(item);
+      count++;
+    }
+    this.board.toast(count?('已开始下载 '+count+' 个作品'):'所选内容里没有可下载的成品');
+  }
+  sourceItem(item) {
+    const job=this.details(item);
+    const source=job.sourceMedia;
+    if (source) {
+      const match=this.board.scene.items.find(other=>{
+        const url=this.source(other);
+        return url===source || (url && url.replace(/\/thumbnail$/,'')===source);
+      });
+      if (match) return match;
+      return {id:'source-'+item.id, type:'job', url:source, kind:source.endsWith('.mp4')||source.endsWith('.webm')?'video':'image'};
+    }
+    return this.board.scene.items.find(other=>other.id===item.parent) || null;
+  }
+  async compare(item) {
+    const source=this.sourceItem(item);
+    const resultUrl=this.source(item);
+    if (!resultUrl) return this.board.toast('还没有可对照的成品');
+    const dialog=this.board.querySelector('.mc-lightbox');
+    const wrap=document.createElement('div');
+    wrap.className='mc-compare';
+    const add=(label,url,kind)=>{
+      const figure=document.createElement('figure');
+      const caption=document.createElement('figcaption');
+      caption.textContent=label;
+      const media=document.createElement(kind==='video'?'video':'img');
+      if (kind==='video') { media.controls=true; media.playsInline=true; }
+      media.src=url;
+      figure.append(media,caption);
+      wrap.append(figure);
+    };
+    const sourceUrl=source ? (this.source(source) || source.url) : '';
+    if (sourceUrl) add('原作', sourceUrl, this.details(source).kind || source.kind);
+    else wrap.append(Object.assign(document.createElement('p'),{textContent:'找不到原作文件，仍显示这次的结果。'}));
+    add('这次的结果', resultUrl, this.details(item).kind);
+    dialog.querySelector('.mc-media').replaceChildren(wrap);
+    dialog.querySelector('strong').textContent='对照原作与结果';
+    dialog.querySelector('footer').innerHTML=CanvasUI.button('download','download','下载结果',true);
+    dialog.onclose=()=>{
+      wrap.querySelectorAll('video').forEach(video=>video.pause());
+      dialog.querySelector('.mc-media').replaceChildren();
+    };
+    dialog.showModal();
+  }
 }
 
 // The composer only submits on an explicit Generate action. Drafts and references
@@ -1625,8 +1699,19 @@ class CanvasComposer {
   get current() { return this.drafts[this.kind]; }
   get editing() { return this.current.editing; }
   set editing(value) { this.current.editing=value; }
+  refList(draft=this.current) {
+    if (Array.isArray(draft?.refs) && draft.refs.length) return draft.refs;
+    return draft?.ref ? [draft.ref] : [];
+  }
+  setRefs(list) {
+    this.current.refs=list;
+    this.current.ref=list[0]||null;
+  }
   restore(saved) {
     if (saved?.drafts?.image && saved.drafts.video) this.drafts=saved.drafts;
+    for (const draft of Object.values(this.drafts)) {
+      if (!draft.refs && draft.ref) draft.refs=[draft.ref];
+    }
     const kind=this.allowed[saved?.kind]?saved.kind:(this.allowed.image?'image':'video');
     this.mode(kind,false);
   }
@@ -1731,11 +1816,15 @@ class CanvasComposer {
     if (save) this.board.save();
   }
   showRef() {
-    const ref=this.current.ref, raw=ref&&(this.board.frames.source(ref)||ref.url);
+    const refs=this.refList();
+    const ref=refs[0], raw=ref&&(this.board.frames.source(ref)||ref.url);
     const src=raw && ref.kind==='video' ? raw.replace(/\/thumbnail$/,'')+'/thumbnail' : raw;
     const slot=this.q('.mc-ref');
     slot.hidden=!src;
-    this.q('.mc-import').hidden=!!src;
+    this.q('.mc-import').hidden=refs.length>=10;
+    const extra=this.q('.mc-refs');
+    extra.replaceChildren();
+    extra.hidden=refs.length<2;
     if (src) {
       slot.querySelector('img').src=src;
       slot.querySelector('b').textContent=ref.name||'参考图';
@@ -1743,10 +1832,25 @@ class CanvasComposer {
       slot.querySelector('img').removeAttribute('src');
       if (ref) this.warn('原参考图已不可用，请重新选择。');
     }
+    refs.slice(1).forEach((item,index)=>{
+      const chip=document.createElement('span');
+      const img=document.createElement('img');
+      const label=document.createElement('b');
+      const remove=document.createElement('button');
+      const itemSrc=this.board.frames.source(item)||item.url;
+      img.src=item.kind==='video'&&itemSrc?itemSrc.replace(/\/thumbnail$/,'')+'/thumbnail':itemSrc||'';
+      img.alt='';
+      label.textContent=item.name||('参考 '+(index+2));
+      remove.type='button';
+      remove.textContent='移除';
+      remove.onclick=()=>this.removeRef(index+1);
+      chip.append(img,label,remove);
+      extra.append(chip);
+    });
     this.showRole();
     const editing=!!this.current.edit;
     this.q('.mc-model small').textContent=this.kind==='video'
-      ?(this.current.videoMode==='edit'?'修改视频':src?'图生视频':'文生视频')
+      ?(this.current.videoMode==='extend'?'续拍视频':this.current.videoMode==='edit'?'修改视频':src?'图生视频':'文生视频')
       :(editing?'修改图片':src?'图生图':'文生图');
   }
   showRole() {
@@ -1776,10 +1880,19 @@ class CanvasComposer {
     this.text.scrollTop=0;
   }
   clearRef() {
-    this.current.ref=null;
+    this.setRefs([]);
     this.current.edit=false;
     this.current.videoMode=null;
     if (this.kind==='video') this.prompt(this.withoutRole(),this.current.starter);
+    this.showRef();this.warn();this.board.save();
+  }
+  removeRef(index) {
+    const next=this.refList().filter((_,i)=>i!==index);
+    this.setRefs(next);
+    if (!next.length) {
+      this.current.edit=false;
+      this.current.videoMode=null;
+    }
     this.showRef();this.warn();this.board.save();
   }
   warn(text='') { this.q('.mc-note').textContent=text; }
@@ -1839,6 +1952,25 @@ class CanvasComposer {
     if (asReference) this.reference(item);
     else this.board.toast('图片已放入画布');
   }
+  extend(item) {
+    const info=this.board.frames.details(item);
+    const src=this.board.frames.source(item);
+    if (info.kind!=='video' || !src) return this.board.toast('请选择可用的视频作品');
+    if (!this.allowed.video) return this.board.toast('当前账号尚未开通视频权限');
+    this.mode('video');
+    this.setRefs([{id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
+      file:item.file,kind:'video',url:src}]);
+    this.current.videoMode='extend';
+    this.current.edit=false;
+    if (info.duration) { this.current.duration=info.duration; this.setTime(); }
+    if (info.size) this.ratio(info.size);
+    if (!this.current.prompt || this.current.starter)
+      this.prompt('接着 @Video1 的结尾往下拍，人物、场景、光线和声音保持一致。', true);
+    this.board.pickMode(false);
+    this.board.openPanel();
+    this.showRef(); this.warn(); this.board.save();
+    this.text.focus({preventScroll:true});
+  }
   revise(item) {
     const info=this.board.frames.details(item);
     const src=this.board.frames.source(item);
@@ -1846,8 +1978,8 @@ class CanvasComposer {
     if (info.kind==='video') {
       if (!this.allowed.video) return this.board.toast('当前账号尚未开通视频权限');
       this.mode('video');
-      this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
-        file:item.file,kind:'video',url:src};
+      this.setRefs([{id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
+        file:item.file,kind:'video',url:src}]);
       this.current.videoMode='edit';
       this.current.edit=false;
       if (info.duration) { this.current.duration=info.duration; this.setTime(); }
@@ -1857,8 +1989,8 @@ class CanvasComposer {
     } else if (info.kind==='image') {
       if (!this.allowed.image) return this.board.toast('当前账号尚未开通图片权限');
       this.mode('image');
-      this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
-        file:item.file,kind:'image',url:src};
+      this.setRefs([{id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),
+        file:item.file,kind:'image',url:src}]);
       this.current.edit=true;
       this.current.videoMode=null;
       if (info.size) this.ratio(info.size);
@@ -1881,7 +2013,10 @@ class CanvasComposer {
     this.board.openPanel();
     this.current.edit=false;
     this.current.videoMode=null;
-    this.current.ref={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),file:item.file,kind:'image'};
+    const next={id:item.id,type:item.type,index:item.index,name:this.board.frames.title(item),file:item.file,kind:'image'};
+    const refs=this.refList().filter(ref=>ref.id!==item.id);
+    if (refs.length>=10) return this.board.toast('参考素材最多 10 个');
+    this.setRefs(animate || this.current.edit ? [next] : [...refs, next]);
     if (info.size && (!this.current.prompt || this.current.starter)) this.ratio(info.size);
     if (animate && item.type==='sample' && (!this.current.prompt||this.current.starter)) this.prompt(info.motion,true);
     this.showRef(); this.warn(); this.board.save();
@@ -1909,7 +2044,8 @@ class CanvasComposer {
     const draft=this.drafts[item.kind];
     const edit=()=>{
       this.board.openPanel();
-      this.drafts[item.kind]={prompt:item.prompt,ref:item.ref,size:item.size,duration:item.duration};
+      this.drafts[item.kind]={prompt:item.prompt,ref:item.ref,refs:item.refs|| (item.ref?[item.ref]:[]),
+        size:item.size,duration:item.duration,videoMode:item.videoMode,edit:item.edit};
       this.mode(item.kind,false);
       this.editing=item.id;
       this.buttons();
@@ -1927,7 +2063,8 @@ class CanvasComposer {
     const scene=this.board.scene;
     const existing=scene.items.find(i=>i.id===this.editing);
     const {size,ref,duration}=this.current;
-    const item={type:'draft',kind:this.kind,prompt,size,ref,duration,parent:ref?.id,...CanvasFrames.box(size)};
+    const refs=this.refList();
+    const item={type:'draft',kind:this.kind,prompt,size,ref,refs,duration,parent:ref?.id,...CanvasFrames.box(size)};
     if (existing) {
       scene.remember();
       Object.assign(existing,item);
@@ -1939,7 +2076,9 @@ class CanvasComposer {
     this.board.toast(existing?'草稿已更新':'已添加草稿，尚未提交生成');
   }
   reset() {
-    this.current.ref=null;
+    this.setRefs([]);
+    this.current.edit=false;
+    this.current.videoMode=null;
     this.editing=null;
     this.showRef();
     this.prompt('');
@@ -1949,36 +2088,47 @@ class CanvasComposer {
     if (this.busy || !this.board.onCreate || !this.allowed[this.kind]) return;
     if (!this.ready) return this.warn('生成服务未就绪，可以先添加草稿。');
     const current=this.current,kind=this.kind;
-    const {size,duration,ref}=current, prompt=current.prompt.trim();
+    const {size,duration}=current, prompt=current.prompt.trim();
+    const refs=this.refList();
+    const ref=refs[0];
     if (!prompt) {this.warn('请输入提示词');this.text.focus();return;}
-    if (!ref && /@Image1\b|\[图1\]/i.test(prompt)) return this.warn('提示词引用了图片，请先选择参考图。');
+    if (!refs.length && /@Image1\b|\[图1\]/i.test(prompt)) return this.warn('提示词引用了图片，请先选择参考图。');
     this.busy=true;this.buttons();
     try {
-      let reference, referenceMedia;
-      if (ref) {
-        const src=this.board.frames.source(ref) || ref.url;
-        const videoEdit=kind==='video' && (ref.kind==='video' || current.videoMode==='edit');
-        if (videoEdit) {
-          if (!src || !/^\/api\/media\/[\w.-]+$/.test(src)) throw Error('只能修改已经保存在作品里的视频。');
-          referenceMedia=src;
-        } else {
-          if (!src || !(src.startsWith('data:image/webp;base64,')||/^\/api\/media\/[\w.-]+$/.test(src)||ref.file)) throw Error('参考图已不可用，请重新选择。');
-          if (current.edit && /^\/api\/media\/[\w.-]+$/.test(src) && !ref.file) referenceMedia=src;
-          else {
-            let file=ref.file;
-            if (!file) {
-              const response=await fetch(src,{redirect:'error',signal:AbortSignal.timeout(20000)});
-              if (!response.ok || Number(response.headers.get('content-length'))>5000000) throw Error('请换用 5 MB 以内的参考图。');
-              file=await response.blob();
-            }
-            reference=await this.board.readImage(file);
-          }
+      const referenceImages=[], referenceMediaList=[];
+      for (const item of refs) {
+        const src=this.board.frames.source(item) || item.url;
+        const owned=src && /^\/api\/media\/[\w.-]+$/.test(src) && !item.file;
+        if (item.kind==='video' || (kind==='video' && current.videoMode && owned && src)) {
+          if (!owned) throw Error('只能使用已经保存在作品里的视频。');
+          referenceMediaList.push(src);
+          continue;
         }
+        if (owned && (current.edit || kind==='image' || kind==='video')) {
+          referenceMediaList.push(src);
+          continue;
+        }
+        if (!src || !(src.startsWith('data:image/webp;base64,')||/^\/api\/media\/[\w.-]+$/.test(src)||item.file))
+          throw Error('参考图已不可用，请重新选择。');
+        let file=item.file;
+        if (!file) {
+          const response=await fetch(src,{redirect:'error',signal:AbortSignal.timeout(20000)});
+          if (!response.ok || Number(response.headers.get('content-length'))>5000000) throw Error('请换用 5 MB 以内的参考图。');
+          file=await response.blob();
+        }
+        referenceImages.push(await this.board.readImage(file));
       }
+      if (kind==='video' && referenceMediaList.length && refs.some(item=>item.kind==='video')
+          && current.videoMode!=='edit' && current.videoMode!=='extend')
+        throw Error('使用已有视频时请选择修改或续拍。');
+      const sameRefs=this.refList().length===refs.length && this.refList().every((item,i)=>item===refs[i]);
       if (current!==this.current || current.prompt.trim()!==prompt || current.size!==size ||
-          current.duration!==duration || current.ref!==ref || !this.allowed[kind]) return this.warn('内容已更改，请确认后再生成。');
-      const accepted=this.board.onCreate({kind,prompt,size,reference_image:reference,
-        ...(referenceMedia?{reference_media:referenceMedia}:{}),
+          current.duration!==duration || !sameRefs || !this.allowed[kind]) return this.warn('内容已更改，请确认后再生成。');
+      const accepted=this.board.onCreate({kind,prompt,size,
+        ...(referenceImages[0]?{reference_image:referenceImages[0]}:{}),
+        ...(referenceImages.length>1?{reference_images:referenceImages.slice(1)}:{}),
+        ...(referenceMediaList[0]?{reference_media:referenceMediaList[0]}:{}),
+        ...(referenceMediaList.length>1?{reference_media_list:referenceMediaList.slice(1)}:{}),
         ...(current.edit?{edit:true}:{}),
         ...(kind==='video'?{duration}:{}),
         ...(kind==='video' && current.videoMode?{video_mode:current.videoMode}:{})},this.editing||ref?.id,ref);
@@ -2030,6 +2180,15 @@ class CreationBoard extends HTMLElement {
       el.classList.toggle('error',!!error);
     });
     this.saved=await this.storage.read();
+    try {
+      const remote=await fetch('/api/canvas',{headers:{'X-Studio':'1'},cache:'no-store'});
+      if (remote.ok) {
+        const data=await remote.json();
+        const canvas=data?.canvas;
+        if (canvas?.version===1 && (!this.saved || (canvas.savedAt||0)>(this.saved.savedAt||0)))
+          this.saved=await this.decodeCanvas(canvas);
+      }
+    } catch { /* Local recovery still works if the server copy is unavailable. */ }
     if (this.saved?.version===1) {
       this.setTitle(this.saved.title);
       this.scene.items=this.saved.items;
@@ -2038,11 +2197,64 @@ class CreationBoard extends HTMLElement {
     if(this.storage.db) this.storage.status('已保存到本机');
     this.composer.checkReady();
   }
+  async encodeCanvas(doc) {
+    const copy=JSON.parse(JSON.stringify(doc,(key,value)=>value instanceof Blob?undefined:value));
+    const encode=async file=>{
+      if (!(file instanceof Blob)) return file;
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);
+        reader.onerror=()=>reject(Error());
+        reader.readAsDataURL(file);
+      });
+      return {name:file.name||'image', type:file.type, data};
+    };
+    const walk=async item=>{
+      if (!item || typeof item!=='object') return item;
+      if (item.file) item.file=await encode(item.file);
+      if (item.ref?.file) item.ref.file=await encode(item.ref.file);
+      if (Array.isArray(item.refs)) for (const ref of item.refs) if (ref?.file) ref.file=await encode(ref.file);
+      return item;
+    };
+    copy.items=await Promise.all((doc.items||[]).map(item=>walk({...item, ref:item.ref?{...item.ref}:item.ref})));
+    if (copy.drafts) {
+      for (const kind of Object.keys(copy.drafts)) {
+        const draft=doc.drafts[kind];
+        copy.drafts[kind]={...copy.drafts[kind]};
+        if (draft?.ref?.file) copy.drafts[kind].ref={...draft.ref, file:await encode(draft.ref.file)};
+        if (Array.isArray(draft?.refs))
+          copy.drafts[kind].refs=await Promise.all(draft.refs.map(async ref=>({...ref, file:ref.file?await encode(ref.file):ref.file})));
+      }
+    }
+    return copy;
+  }
+  async decodeCanvas(doc) {
+    const decode=value=>{
+      if (!value || typeof value!=='object' || !value.data) return value;
+      const raw=String(value.data).split(',')[1]||'';
+      const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
+      return new File([bytes], value.name||'image', {type:value.type||'image/webp'});
+    };
+    const walk=item=>{
+      if (!item || typeof item!=='object') return item;
+      if (item.file) item.file=decode(item.file);
+      if (item.ref?.file) item.ref.file=decode(item.ref.file);
+      if (Array.isArray(item.refs)) item.refs.forEach(ref=>{ if (ref?.file) ref.file=decode(ref.file); });
+      return item;
+    };
+    const copy={...doc, items:(doc.items||[]).map(item=>walk({...item, ref:item.ref?{...item.ref}:item.ref}))};
+    if (copy.drafts) {
+      copy.drafts={...copy.drafts};
+      for (const kind of Object.keys(copy.drafts)) copy.drafts[kind]=walk({...copy.drafts[kind]});
+    }
+    return copy;
+  }
   save(immediate=false) {
     if (!this.loaded) return;
-    this.storage.schedule(()=>({
+    this.storage.schedule(()=>{
+      const doc={
       version:1, title:this.titleText, camera:this.scene.camera, kind:this.composer.kind,
-      drafts:this.composer.drafts,
+      drafts:this.composer.drafts, savedAt:Date.now(),
       // Before the first server acknowledgement keep a recoverable local draft.
       // Reloading the page must never re-send a potentially accepted request.
       items:this.scene.items.map(item=>{
@@ -2051,7 +2263,17 @@ class CreationBoard extends HTMLElement {
         const {kind,prompt,size,duration,ref}=job;
         return {...item,type:'draft',kind,prompt,size,duration,ref,unconfirmed:true};
       })
-    }),immediate);
+    };
+      this.syncCanvas(doc);
+      return doc;
+    },immediate);
+  }
+  async syncCanvas(doc) {
+    try {
+      const payload=await this.encodeCanvas(doc);
+      await fetch('/api/canvas',{method:'PUT',headers:{'Content-Type':'application/json','X-Studio':'1'},
+        body:JSON.stringify(payload)});
+    } catch { /* Local IndexedDB remains the recovery copy. */ }
   }
   finishRestore(error) {
     const scene=this.scene;
@@ -2137,7 +2359,12 @@ class CreationBoard extends HTMLElement {
       }
       if (s.items.some(i=>i.id===id)) continue;
       if (!this.loaded && this.saved && ['failed','done'].includes(job.phase)) continue;
-      const item={id,type:'job',parent:job.parent,...CanvasFrames.box(job.size || (job.kind==='image'?'1:1':'16:9'))};
+      let parent=job.parent;
+      if (!parent && job.sourceMedia) {
+        const match=s.items.find(other=>this.frames.source(other)===job.sourceMedia);
+        if (match) parent=match.id;
+      }
+      const item={id,type:'job',parent,...CanvasFrames.box(job.size || (job.kind==='image'?'1:1':'16:9'))};
       s.place(item);
       for (const history of s.undo) history.items.push({...item});
       added=item;
@@ -2371,7 +2598,7 @@ class CreationBoard extends HTMLElement {
       row.textContent=title;k.textContent=key;row.append(k);list.append(row);
     }
     const p=document.createElement('p');
-    p.textContent='画布布局、草稿和导入的图片保存在当前浏览器中，清除网站数据会一起移除。生成任务与作品保存在服务器。';
+    p.textContent='画布布局、草稿和导入的图片先保存在当前浏览器，并同步到当前登录账号。生成任务与作品保存在服务器。';
     list.append(p);
     this.showDialog('画布操作指南',list);
   }
@@ -2445,6 +2672,14 @@ class CreationBoard extends HTMLElement {
       case 'retry-media': f.nodes.get(item.id).signature='';this.render();break;
       case 'capture': f.capture(item);break;
       case 'download': f.download(item);break;
+      case 'download-selected': f.downloadSelected();break;
+      case 'compare': if (item) f.compare(item);break;
+      case 'extend-video': c.extend(item);break;
+      case 'resubmit': {
+        const job=this.jobs.get(item?.id);
+        if (job) this.onAction('resubmit', job);
+        break;
+      }
       case 'animate': case 'reference': c.reference(item,cmd==='animate');break;
       case 'revise': c.revise(item);break;
       case 'revise-video': c.revise(item);break;
@@ -2571,6 +2806,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       id:job.id, taskId:job.taskId, parent:job.parent, kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
       startedAt:job.startedAt, finishedAt:job.finishedAt, phase:job.phase, url:job.url,
       error:job.error, hasReference:job.hasReference, ref:job.ref, detail:job.response ? 'info' : '',
+      waitReason:job.waitReason, queueAhead:job.queueAhead, sourceMedia:job.sourceMedia,
+      video_mode:job.video_mode, edit:job.edit, submit:job.submit,
       canPause:!!job.taskId && !ended(job) && job.phase !== 'paused',
       canResume:!!job.taskId && job.phase === 'paused'
     })));
@@ -2603,10 +2840,15 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       try { if (raw) url = new URL(raw,location.href); } catch { /* invalid media URL */ }
       if (url?.origin===location.origin && /^\/api\/media\/[a-z0-9_.-]+$/i.test(url.pathname)) job.url = url.pathname;
       job.phase = 'done';
-
     } else if (status === 'processing') job.phase = 'generating';
     else if (status === 'queued') job.phase = 'queued';
     else throw Error('无法识别任务状态');
+    job.queueAhead = r.queue_ahead;
+    job.waitReason = r.wait_reason || '';
+    job.sourceMedia = r.source_media || job.sourceMedia;
+    job.video_mode = r.video_mode || job.video_mode;
+    job.edit = r.edit || job.edit;
+    if (r.reference_media_list) job.reference_media_list = r.reference_media_list;
     if (ended(job)) job.finishedAt = r.updated_at ? r.updated_at * 1000 : Date.now();
     if (refresh) render();
   }
@@ -2668,7 +2910,12 @@ async function mountBoard(board, user, api, showDetails, onChange) {
   function restoreJob(r) {
     const id=r.id||r.job;
     const job={id,taskId:id,kind:r.kind,size:r.size,duration:r.duration,
-      hasReference:r.has_reference,startedAt:(r.created_at||r.created)*1000};
+      hasReference:r.has_reference,startedAt:(r.created_at||r.created)*1000,
+      sourceMedia:r.source_media, video_mode:r.video_mode, edit:r.edit,
+      reference_media:r.source_media, reference_media_list:r.reference_media_list,
+      submit:{kind:r.kind,prompt:r.prompt,size:r.size,duration:r.duration,
+        reference_media:r.source_media, reference_media_list:r.reference_media_list,
+        edit:r.edit, video_mode:r.video_mode}};
     apply(job,r,false);
     jobs.set(id,job);
     return job;
@@ -2718,7 +2965,9 @@ async function mountBoard(board, user, api, showDetails, onChange) {
 
   async function submit(job,reference) {
     const body = {prompt:job.prompt,size:job.size,reference_image:reference,
+      ...(job.reference_images ? {reference_images:job.reference_images} : {}),
       ...(job.reference_media ? {reference_media:job.reference_media} : {}),
+      ...(job.reference_media_list ? {reference_media_list:job.reference_media_list} : {}),
       ...(job.edit ? {edit:true} : {}),
       ...(job.kind === 'video' ? {duration:job.duration} : {}),
       ...(job.video_mode ? {video_mode:job.video_mode} : {})};
@@ -2730,7 +2979,6 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       if (jobs.get(job.id) !== job) return;
       if (!r?.id) throw Error();
       job.taskId = r.id;
-      delete job.ref;
       apply(job,r);
       save();
       if (!ended(job)) watch(job, true);
@@ -2751,7 +2999,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     const {reference_image,...options} = data;
     const id = CanvasUI.uid();
     const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',
-      hasReference:!!reference_image || !!options.reference_media};
+      hasReference:!!reference_image || !!options.reference_media || !!options.reference_images || !!options.reference_media_list,
+      submit:{...options, reference_image, kind:data.kind, prompt:data.prompt, size:data.size}};
     if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=32) {
       board.warn('进行中的任务已满，请等部分完成后再提交。'); return false;
     }
@@ -2766,6 +3015,16 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     if (action === 'pause') pause(job,'只暂停查询，任务仍可能运行。');
     if (action === 'resume') watch(job,true);
     if (action === 'info') showDetails(job.response);
+    if (action === 'resubmit') {
+      const payload = job.submit || {
+        kind:job.kind, prompt:job.prompt, size:job.size, duration:job.duration,
+        reference_media:job.sourceMedia || job.reference_media,
+        reference_media_list:job.reference_media_list,
+        edit:job.edit, video_mode:job.video_mode
+      };
+      if (!payload.prompt) return board.warn('没有可重新提交的提示词');
+      board.onCreate(payload, job.parent, job.ref);
+    }
   };
   try { await restore(); }
   catch (e) { board.finishRestore(e); }
@@ -2882,6 +3141,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     };
     if (url && kind==='image' && user.image) add('修改图片','revise');
     if (url && kind==='video' && user.video) add('修改视频','revise-video');
+    if (url && kind==='video' && user.video) add('续拍','extend-video');
+    if (url && task.source_media) add('对照原作','compare');
     if (url && kind==='image' && user.video) add('转视频','animate');
     if (url && kind==='image' && user.image) add('用作参考','reference');
     if (task.id||task.job) add('放入画布','place');

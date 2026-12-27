@@ -60,6 +60,13 @@ creation-board:not(.mc-collapsed) .mc-dock{display:flex}
 .mc-ref :is(small,b){white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis}
 .mc-ref b{font-size:12px;margin-bottom:3px}
 .mc-ref button{padding:0 3px}
+.mc-refs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mc-refs span{display:flex;align-items:center;gap:6px;max-width:100%;padding:4px 6px;border:1px solid #3a3a43;border-radius:8px;background:#24252b;font-size:12px}
+.mc-refs img{width:28px;height:28px;object-fit:cover;border-radius:4px}
+.mc-compare{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:min(92vw,980px)}
+.mc-compare figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.mc-compare img,.mc-compare video{max-width:100%;max-height:70vh;background:#111}
+.mc-compare figcaption{font-size:12px;color:#c4c5ce}
 .mc-ratios{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
 .mc-ratios button{
   padding:7px 0 4px;display:grid;grid-template-rows:21px 16px;justify-items:center;

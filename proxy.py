@@ -4,11 +4,16 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager
 import ipaddress
+import os
 import select
 import socket
 import socketserver
 import threading
 from urllib.parse import quote, unquote, urlsplit
+
+# Unreachable loopback. Used when a default egress proxy is configured but invalid,
+# so outbound traffic fails closed instead of leaving on the host's own IP.
+FAIL_CLOSED_PROXY = {"server": "http://127.0.0.1:1", "username": "", "password": ""}
 
 
 def normalize_server(value: str) -> str:
@@ -51,6 +56,68 @@ def public_proxy(proxy: dict | None) -> dict | None:
         return None
     return {"server": proxy["server"], "username": proxy.get("username", ""),
             "has_password": bool(proxy.get("password"))}
+
+
+def parse_proxy_url(value: str) -> dict:
+    """Parse a full proxy URL into the account-proxy dict used by this service."""
+    raw = (value or "").strip()
+    if not raw:
+        raise ValueError("Proxy URL is empty")
+    parsed = split_proxy_url({"server": raw})
+    server = normalize_server(str(parsed.get("server") or raw))
+    return {
+        "server": server,
+        "username": str(parsed.get("username") or ""),
+        "password": str(parsed.get("password") or ""),
+    }
+
+
+def default_egress_raw() -> str:
+    """Configured default outbound proxy. DEFAULT wins; LOGIN is the live-host fallback."""
+    return (os.environ.get("MUSE2API_DEFAULT_PROXY") or os.environ.get("MUSE2API_LOGIN_PROXY") or "").strip()
+
+
+def default_egress_configured() -> bool:
+    return bool(default_egress_raw())
+
+
+def default_egress_proxy() -> dict | None:
+    """Return the default egress proxy, or a fail-closed stub when the value is invalid.
+
+    Unset means this deployment still allows direct egress. A non-empty but invalid
+    value never falls back to direct.
+    """
+    raw = default_egress_raw()
+    if not raw:
+        return None
+    try:
+        return parse_proxy_url(raw)
+    except ValueError:
+        return dict(FAIL_CLOSED_PROXY)
+
+
+def effective_account_proxy(account_proxy: dict | None) -> dict | None:
+    """Account proxy if set, otherwise the configured default egress."""
+    if isinstance(account_proxy, dict) and account_proxy.get("server"):
+        return {
+            "server": account_proxy["server"],
+            "username": account_proxy.get("username", ""),
+            "password": account_proxy.get("password", ""),
+        }
+    return default_egress_proxy()
+
+
+def is_loopback_url(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").strip("[]").lower()
+    except ValueError:
+        return False
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def request_proxies(proxy: dict | None) -> dict:

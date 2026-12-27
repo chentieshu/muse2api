@@ -40,6 +40,15 @@ class CreationBoard extends HTMLElement {
       el.classList.toggle('error',!!error);
     });
     this.saved=await this.storage.read();
+    try {
+      const remote=await fetch('/api/canvas',{headers:{'X-Studio':'1'},cache:'no-store'});
+      if (remote.ok) {
+        const data=await remote.json();
+        const canvas=data?.canvas;
+        if (canvas?.version===1 && (!this.saved || (canvas.savedAt||0)>(this.saved.savedAt||0)))
+          this.saved=await this.decodeCanvas(canvas);
+      }
+    } catch { /* Local recovery still works if the server copy is unavailable. */ }
     if (this.saved?.version===1) {
       this.setTitle(this.saved.title);
       this.scene.items=this.saved.items;
@@ -48,11 +57,64 @@ class CreationBoard extends HTMLElement {
     if(this.storage.db) this.storage.status('已保存到本机');
     this.composer.checkReady();
   }
+  async encodeCanvas(doc) {
+    const copy=JSON.parse(JSON.stringify(doc,(key,value)=>value instanceof Blob?undefined:value));
+    const encode=async file=>{
+      if (!(file instanceof Blob)) return file;
+      const data=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);
+        reader.onerror=()=>reject(Error());
+        reader.readAsDataURL(file);
+      });
+      return {name:file.name||'image', type:file.type, data};
+    };
+    const walk=async item=>{
+      if (!item || typeof item!=='object') return item;
+      if (item.file) item.file=await encode(item.file);
+      if (item.ref?.file) item.ref.file=await encode(item.ref.file);
+      if (Array.isArray(item.refs)) for (const ref of item.refs) if (ref?.file) ref.file=await encode(ref.file);
+      return item;
+    };
+    copy.items=await Promise.all((doc.items||[]).map(item=>walk({...item, ref:item.ref?{...item.ref}:item.ref})));
+    if (copy.drafts) {
+      for (const kind of Object.keys(copy.drafts)) {
+        const draft=doc.drafts[kind];
+        copy.drafts[kind]={...copy.drafts[kind]};
+        if (draft?.ref?.file) copy.drafts[kind].ref={...draft.ref, file:await encode(draft.ref.file)};
+        if (Array.isArray(draft?.refs))
+          copy.drafts[kind].refs=await Promise.all(draft.refs.map(async ref=>({...ref, file:ref.file?await encode(ref.file):ref.file})));
+      }
+    }
+    return copy;
+  }
+  async decodeCanvas(doc) {
+    const decode=value=>{
+      if (!value || typeof value!=='object' || !value.data) return value;
+      const raw=String(value.data).split(',')[1]||'';
+      const bytes=Uint8Array.from(atob(raw),c=>c.charCodeAt(0));
+      return new File([bytes], value.name||'image', {type:value.type||'image/webp'});
+    };
+    const walk=item=>{
+      if (!item || typeof item!=='object') return item;
+      if (item.file) item.file=decode(item.file);
+      if (item.ref?.file) item.ref.file=decode(item.ref.file);
+      if (Array.isArray(item.refs)) item.refs.forEach(ref=>{ if (ref?.file) ref.file=decode(ref.file); });
+      return item;
+    };
+    const copy={...doc, items:(doc.items||[]).map(item=>walk({...item, ref:item.ref?{...item.ref}:item.ref}))};
+    if (copy.drafts) {
+      copy.drafts={...copy.drafts};
+      for (const kind of Object.keys(copy.drafts)) copy.drafts[kind]=walk({...copy.drafts[kind]});
+    }
+    return copy;
+  }
   save(immediate=false) {
     if (!this.loaded) return;
-    this.storage.schedule(()=>({
+    this.storage.schedule(()=>{
+      const doc={
       version:1, title:this.titleText, camera:this.scene.camera, kind:this.composer.kind,
-      drafts:this.composer.drafts,
+      drafts:this.composer.drafts, savedAt:Date.now(),
       // Before the first server acknowledgement keep a recoverable local draft.
       // Reloading the page must never re-send a potentially accepted request.
       items:this.scene.items.map(item=>{
@@ -61,7 +123,17 @@ class CreationBoard extends HTMLElement {
         const {kind,prompt,size,duration,ref}=job;
         return {...item,type:'draft',kind,prompt,size,duration,ref,unconfirmed:true};
       })
-    }),immediate);
+    };
+      this.syncCanvas(doc);
+      return doc;
+    },immediate);
+  }
+  async syncCanvas(doc) {
+    try {
+      const payload=await this.encodeCanvas(doc);
+      await fetch('/api/canvas',{method:'PUT',headers:{'Content-Type':'application/json','X-Studio':'1'},
+        body:JSON.stringify(payload)});
+    } catch { /* Local IndexedDB remains the recovery copy. */ }
   }
   finishRestore(error) {
     const scene=this.scene;
@@ -147,7 +219,12 @@ class CreationBoard extends HTMLElement {
       }
       if (s.items.some(i=>i.id===id)) continue;
       if (!this.loaded && this.saved && ['failed','done'].includes(job.phase)) continue;
-      const item={id,type:'job',parent:job.parent,...CanvasFrames.box(job.size || (job.kind==='image'?'1:1':'16:9'))};
+      let parent=job.parent;
+      if (!parent && job.sourceMedia) {
+        const match=s.items.find(other=>this.frames.source(other)===job.sourceMedia);
+        if (match) parent=match.id;
+      }
+      const item={id,type:'job',parent,...CanvasFrames.box(job.size || (job.kind==='image'?'1:1':'16:9'))};
       s.place(item);
       for (const history of s.undo) history.items.push({...item});
       added=item;
@@ -381,7 +458,7 @@ class CreationBoard extends HTMLElement {
       row.textContent=title;k.textContent=key;row.append(k);list.append(row);
     }
     const p=document.createElement('p');
-    p.textContent='画布布局、草稿和导入的图片保存在当前浏览器中，清除网站数据会一起移除。生成任务与作品保存在服务器。';
+    p.textContent='画布布局、草稿和导入的图片先保存在当前浏览器，并同步到当前登录账号。生成任务与作品保存在服务器。';
     list.append(p);
     this.showDialog('画布操作指南',list);
   }
@@ -455,6 +532,14 @@ class CreationBoard extends HTMLElement {
       case 'retry-media': f.nodes.get(item.id).signature='';this.render();break;
       case 'capture': f.capture(item);break;
       case 'download': f.download(item);break;
+      case 'download-selected': f.downloadSelected();break;
+      case 'compare': if (item) f.compare(item);break;
+      case 'extend-video': c.extend(item);break;
+      case 'resubmit': {
+        const job=this.jobs.get(item?.id);
+        if (job) this.onAction('resubmit', job);
+        break;
+      }
       case 'animate': case 'reference': c.reference(item,cmd==='animate');break;
       case 'revise': c.revise(item);break;
       case 'revise-video': c.revise(item);break;
