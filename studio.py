@@ -449,7 +449,7 @@ def install(app, site, store, submit, media, thumbnail):
     async def create(kind: str, req: Creation, request: Request, user=Depends(site.user)):
         if kind not in ("image", "video") or not user[kind]:
             raise HTTPException(403, "没有该生成权限，请联系总管理员")
-        site.limit("create:" + user["id"], 20, 60)
+        site.limit("create:" + user["id"], 60, 60)
         if kind == "image" and req.size == "21:9":
             raise HTTPException(400, "不支持该图片比例")
         try:

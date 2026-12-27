@@ -7,3 +7,11 @@ The account-pool panel exposes the independent queue timeout. Authenticated `GET
 Task records retain account, attempt, original error, queue duration, generation-only elapsed time and total elapsed time. An original upstream failure is not overwritten when the retry deadline expires. Old task records retain their historical duration display.
 
 Video tasks are asynchronous. For images that may wait longer than an HTTP client timeout, use `/v1/images/tasks` and poll the existing task ID; do not resubmit merely because a polling request timed out.
+
+## Canvas and image admission
+
+The canvas may submit many image jobs at once. `POST /api/tasks/image` and `/v1/images/tasks` accept up to `MUSE2API_IMAGE_QUEUE` unfinished image tasks (default 32). That number is a waiting-room cap, not the worker count.
+
+A job starts generating only after it holds one `MUSE2API_CONCURRENCY` slot and one free Muse account. The same account never runs two jobs at once. Extra jobs stay `queued` until a slot and account are free. On a 1 CPU / 2 GiB host, keep `MUSE2API_CONCURRENCY=1`; raising the queue lets the canvas line up work without opening extra Chromium contexts.
+
+When Muse has already produced the file, the task is marked completed before cookie sync and page cleanup. The canvas polls a generating image about every 0.6s, and the first poll happens immediately after submit.

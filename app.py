@@ -1452,7 +1452,8 @@ def _run_generation(prompt: str, kind: str, timeout: int,
                     account_id: str | None = None, on_progress=None,
                     reference_image: str | None = None,
                     reference_images: list[str] | None = None,
-                    on_acquired=None, on_account=None, on_queue=None, on_error=None) -> tuple[dict, str | None]:
+                    on_acquired=None, on_account=None, on_queue=None, on_error=None,
+                    on_ready=None) -> tuple[dict, str | None]:
     if not any(a.get("enabled", True) and a.get("cookies") for a in store.accounts):
         raise MuseGenerationError("没有可用的生成账号，请检查账号池")
     queue_timeout = QUEUE_POLICY.settings()["queue_timeout"]
@@ -1467,13 +1468,14 @@ def _run_generation(prompt: str, kind: str, timeout: int,
         # Both slots now belong to the two parallel attempts, which release them.
         return _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image,
                                       reference_images, on_acquired, on_account, on_queue,
-                                      on_error, queued, queue_timeout)
+                                      on_error, queued, queue_timeout, on_ready)
     try:
         return _run_generation_locked(prompt, kind, timeout, account_id,
                                       on_progress, reference_image, reference_images,
                                       on_acquired=on_acquired, on_account=on_account,
                                       on_queue=on_queue, on_error=on_error,
-                                      queued=queued, queue_timeout=queue_timeout)
+                                      queued=queued, queue_timeout=queue_timeout,
+                                      on_ready=on_ready)
     finally:
         GEN_LOCK.release()
 
@@ -1500,7 +1502,8 @@ def _hedge_error(errors: list[BaseException]) -> BaseException:
 
 
 def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, reference_images,
-                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout):
+                           on_acquired, on_account, on_queue, on_error, queued, queue_timeout,
+                           on_ready=None):
     """Run one video on two accounts at once; the first delivered video wins.
 
     The caller already holds two GEN_LOCK slots; each branch releases one.
@@ -1551,6 +1554,7 @@ def _run_generation_hedged(prompt, kind, timeout, on_progress, reference_image, 
         if ok:
             stops[1 - index].set()
             log.info("【并行生成】第 %d 路先出片（账号 %s），已取消另一路", index + 1, value[1])
+            _generation_callback(on_ready, value[0], value[1])
             return value
         errors.append(value)
     raise _hedge_error(errors)
@@ -1562,7 +1566,7 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                     reference_images: list[str] | None = None,
                     deadline=None, on_acquired=None, on_account=None,
                     on_queue=None, on_error=None, queued=0.0, queue_timeout=None,
-                    stop_event: threading.Event | None = None) -> tuple[dict, str | None]:
+                    stop_event: threading.Event | None = None, on_ready=None) -> tuple[dict, str | None]:
     def cancelled() -> bool:
         return stop_event is not None and stop_event.is_set()
 
@@ -1685,6 +1689,9 @@ def _run_generation_locked(prompt: str, kind: str, timeout: int,
                 store.mark(cur_acc["id"], True, "")
                 if kind == "video":
                     res["video_completed_at"] = store.record_video_success(cur_acc["id"])
+                # Publish the saved media before cookie sync and page cleanup so the
+                # canvas can show a finished Muse result without waiting on housekeeping.
+                _generation_callback(on_ready, res, cur_acc["id"])
                 _sync_cookies(cur_acc["id"])
                 return res, cur_acc["id"]
             except Exception as exc:  # noqa: BLE001 - dispatched below
@@ -1827,6 +1834,32 @@ def _prepare_reference_images(images: list[str]) -> list[str]:
     return prepared
 
 
+def _media_task_url(res: dict, owner_id: str | None) -> str:
+    return studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
+
+
+def _complete_image_task(tid: str, res: dict, acc_id: str | None, owner_id: str | None, timing: TaskTiming):
+    site.finish(tid, res, owner_id)
+    url = _media_task_url(res, owner_id)
+    store.update_task(tid, status="completed", progress=100, account=acc_id,
+                      **timing.finish(),
+                      url=url,
+                      result={**{k: res[k] for k in ("filename", "size", "kind")},
+                              "url": url})
+
+
+def _complete_video_task(tid: str, res: dict, acc_id: str | None, owner_id: str | None, timing: TaskTiming):
+    site.finish(tid, res, owner_id)
+    vurl = _media_task_url(res, owner_id)
+    store.update_task(tid, status="completed", progress=100, account=acc_id,
+                      **timing.finish(),
+                      video_completed_at=res.get("video_completed_at"), url=vurl,
+                      video={"url": vurl},
+                      result={"url": vurl,
+                              "filename": res["filename"],
+                              "bytes": res["size"], "kind": res["kind"]})
+
+
 def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                  idempotency_key: str | None = None, owner_id: str | None = None):
     """Opt-in polling avoids reverse-proxy timeouts; no generation is repeated by polling."""
@@ -1848,9 +1881,10 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
                         "object": "image.task", "status": existing["status"],
                         "progress": existing.get("progress", 0),
                         "created_at": existing["created_at"]})
-        # ponytail: one Chromium worker; cap admission instead of adding a broker.
+        # Admission is a queue bound, not the Chromium worker count. Extra jobs wait
+        # for MUSE2API_CONCURRENCY slots and a free Muse account.
         if sum(t.get("kind") == "image" and t.get("status") in ("queued", "processing")
-               for t in tasks) >= 8:
+               for t in tasks) >= CFG.image_queue_limit:
             raise HTTPException(429, "Image queue is full; retry later")
         task = store.create_task("image", req.prompt, owner_id)
         site.track(task)
@@ -1861,25 +1895,31 @@ def _queue_image(req: ImageRequest, prompt: str, reference_images: list[str],
 
     def worker():
         timing = TaskTiming(store, tid)
+        published = {"done": False}
+
         def _on_acquired():
             timing.acquired()
             store.update_task(tid, progress=5)
+
+        def _on_ready(res, acc_id):
+            if published["done"]:
+                return
+            # Store only media metadata, not large base64 payloads or reference credentials.
+            _complete_image_task(tid, res, acc_id, owner_id, timing)
+            published["done"] = True
+
         try:
             res, acc_id = _run_generation(
                 prompt, "image", req.timeout or CFG.image_timeout,
                 reference_images=reference_images,
                 on_progress=lambda p: store.update_task(tid, progress=p),
                 on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            # Store only media metadata, not large base64 payloads or reference credentials.
-            site.finish(tid, res, owner_id)
-            url = studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
-            store.update_task(tid, status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              url=url,
-                              result={**{k: res[k] for k in ("filename", "size", "kind")},
-                                      "url": url})
+                on_queue=timing.queued, on_error=timing.error, on_ready=_on_ready)
+            if not published["done"]:
+                _on_ready(res, acc_id)
         except Exception as exc:  # noqa: BLE001
+            if published["done"]:
+                return
             site.finish(tid)
             store.update_task(tid, status="failed", error=str(exc),
                               **timing.finish())
@@ -2071,25 +2111,29 @@ async def _queue_video(req: VideoRequest, owner_id=None):
 
     def worker():
         timing = TaskTiming(store, task["id"])
+        published = {"done": False}
+
         def _on_acquired():
             timing.acquired()
             store.update_task(task["id"], progress=15)
+
+        def _on_ready(res, acc_id):
+            if published["done"]:
+                return
+            _complete_video_task(task["id"], res, acc_id, owner_id, timing)
+            published["done"] = True
+
         try:
             def prog_cb(p):
                 store.update_task(task["id"], progress=p)
             res, acc_id = _run_generation(prompt, "video", timeout, on_progress=prog_cb,
                                           reference_images=ref_images, on_acquired=_on_acquired, on_account=timing.account,
-                on_queue=timing.queued, on_error=timing.error)
-            site.finish(task["id"], res, owner_id)
-            vurl = studio.web_url(res["filename"]) if owner_id else media_url(res["filename"])
-            store.update_task(task["id"], status="completed", progress=100, account=acc_id,
-                              **timing.finish(),
-                              video_completed_at=res.get("video_completed_at"), url=vurl,
-                              video={"url": vurl},
-                              result={"url": vurl,
-                                      "filename": res["filename"],
-                                      "bytes": res["size"], "kind": res["kind"]})
+                on_queue=timing.queued, on_error=timing.error, on_ready=_on_ready)
+            if not published["done"]:
+                _on_ready(res, acc_id)
         except Exception as exc:  # noqa: BLE001
+            if published["done"]:
+                return
             site.finish(task["id"])
             store.update_task(task["id"], status="failed",
                               **timing.finish(), error=str(exc))

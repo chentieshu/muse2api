@@ -85,8 +85,11 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     job.finishedAt = undefined;
     render(); save();
     while (!signal.aborted && !ended(job)) {
-      const ms = Date.now()-job.startedAt > 900000 ? 15000 : job.kind === 'image' ? 3000 : 5000;
-      if (!immediate) await wait(signal,failures ? Math.min(15000,3000*2**failures) : ms);
+      const aged = Date.now()-job.startedAt > 900000;
+      const ms = aged ? 15000 : job.phase === 'generating'
+        ? (job.kind === 'image' ? 600 : 1000)
+        : (job.kind === 'image' ? 900 : 1400);
+      if (!immediate) await wait(signal,failures ? Math.min(15000,1000*2**failures) : ms);
       immediate = false;
       if (signal.aborted) return;
       if (!navigator.onLine) { job.phase='retrying'; render(); continue; }
@@ -131,7 +134,7 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       save();
     } else job=restoreJob(task);
     render();
-    if (!ended(job)) watch(job);
+    if (!ended(job)) watch(job, true);
   };
   async function restore() {
     const {tasks} = await api('/api/tasks',{signal:AbortSignal.timeout(15000)});
@@ -161,7 +164,7 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     }
     render();
     board.finishRestore(missingMedia);
-    for (const job of jobs.values()) if (!ended(job) && job.phase !== 'paused') watch(job);
+    for (const job of jobs.values()) if (!ended(job) && job.phase !== 'paused') watch(job, true);
   }
 
   async function submit(job,reference) {
@@ -178,7 +181,7 @@ async function mountBoard(board, user, api, showDetails, onChange) {
       delete job.ref;
       apply(job,r);
       save();
-      if (!ended(job)) watch(job);
+      if (!ended(job)) watch(job, true);
     } catch(e) {
       if (jobs.get(job.id) !== job) return;
       if (job.taskId) return pause(job,e.message);
@@ -196,8 +199,8 @@ async function mountBoard(board, user, api, showDetails, onChange) {
     const {reference_image,...options} = data;
     const id = CanvasUI.uid();
     const job = {...options, id, parent, ref, startedAt:Date.now(),phase:'connecting',hasReference:!!reference_image};
-    if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=24) {
-      board.warn('请先等待已有任务完成。'); return false;
+    if (Array.from(jobs.values()).filter(j=>!ended(j)).length>=32) {
+      board.warn('进行中的任务已满，请等部分完成后再提交。'); return false;
     }
     jobs.set(job.id,job);
     render();

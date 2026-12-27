@@ -126,7 +126,7 @@ class CanvasFrames {
       art.alt=title;
       art.className='mc-art';
       art.decoding='async';
-      art.loading='lazy';
+      art.loading='eager';
       art.onerror=()=>{
         if (!stage.contains(art)) return;
         // A missing poster should never prevent playback of the original.

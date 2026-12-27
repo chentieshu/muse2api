@@ -30,7 +30,7 @@ python -m uvicorn app:app --host 127.0.0.1 --port 18610
 2. 普通用户自行申请，管理员在「用户管理」审批，可独立开关图片和视频权限、停用账号、强制退出或重置密码。网页账号不发 API Key。
 3. 选中一张示例图，点「转视频」，选择参考用途、比例和时长，再点「添加草稿」。也可以直接拖入自己的图片。电脑右侧、手机底部均可打开创作面板。只有「生成图片」「生成视频」或面板内的 Ctrl / ⌘ + Enter 会提交生成并可能消耗额度。
 4. 画布名称、布局、输入、草稿与导入素材按用户保存在当前浏览器，清除网站数据会一并移除。生成任务与作品保存在服务端。首次打开会导入最近 24 条记录及进行中的任务，之后优先恢复手动布局。可从「我的作品」将作品放回画布。
-5. 任务卡显示排队、生成、重连和已用时间。等待满 15 分钟后降低轮询频率。暂停只影响查询，恢复时继续使用原任务号。服务进程重启会中断正在执行的任务。
+5. 任务卡显示排队、生成、重连和已用时间。可以连续提交多张图片，未完成任务会排队。等待满 15 分钟后降低轮询频率。暂停只影响查询，恢复时继续使用原任务号。服务进程重启会中断正在执行的任务。
 
 详见[画布操作、Muse Video 2 参考图用法与设计调研](docs/studio/canvas.md)。
 
@@ -260,7 +260,7 @@ docker compose up -d
 - **登录提示「仅允许同源请求」时**，先检查代理是否保留浏览器的 `Host`、`Origin` 和 `X-Studio` 请求头。如果网关把 Host 改成内部地址，请在 `.env` 中填写实际工作台入口，例如 `MUSE2API_PUBLIC_BASE=https://studio.example.com:7443`，然后重启服务。此配置只额外信任该地址的协议、主机和端口组合。请勿使用通配符或其他站点的地址。工作台不会根据 `X-Forwarded-Host` 自动放行来源。
 - **参考图是本服务自己生成的媒体时，用 data URL 传。** 参考图 URL 只允许公网地址（防 SSRF），所以把 `http://127.0.0.1:18610/v1/media/xxx.webp` 或内网地址当 `image_url` 传给 `/v1/videos` 会被拒绝。先下载再转成 `data:image/webp;base64,...` 传；只有可信的单用户部署才考虑 `MUSE2API_REF_IMAGE_PRIVATE_FETCH=1`。
 - **`POST /v1/images/tasks` 返回 HTTP 202 是正常受理**，按下文「v1.5.2」一节轮询；`POST /v1/videos` 返回 200 和 `status: queued`，同样轮询 `GET /v1/videos/{id}`。
-- **并发要按账号数和内存定。** 没设置 `MUSE2API_CONCURRENCY` 时 `config.py` 的默认值是 8（`.env.example` 写的是 2）。每次对话或生成都要独占一个账号，所以只有一个账号时并发设多少都是串行，调大只会多占内存。2 GB 机器上服务（含 Chromium）空闲约 600 MB，对话 + 生图 + 文生视频一轮峰值约 870 MB：建议设为 `1`，加 swap，并在 systemd 里设 `OOMScoreAdjust=600`、`MemoryHigh=`（内存紧张时先回收、必要时先杀本服务，而不是 sshd 等关键进程）。
+- **并发要按账号数和内存定。** 没设置 `MUSE2API_CONCURRENCY` 时 `config.py` 的默认值是 8（`.env.example` 写的是 2）。每次对话或生成都要独占一个账号，所以只有一个账号时并发设多少都是串行，调大只会多占内存。画布可以一次提交多张图，默认最多 32 个未完成图片任务在排队（`MUSE2API_IMAGE_QUEUE`）；这不会增加 Chromium 上下文。要让多张图真正同时生成，需要把 `MUSE2API_CONCURRENCY` 调到目标并发，并准备同样数量的可用 Muse 账号。2 GB 机器上服务（含 Chromium）空闲约 600 MB，对话 + 生图 + 文生视频一轮峰值约 870 MB：建议设为 `1`，加 swap，并在 systemd 里设 `OOMScoreAdjust=600`、`MemoryHigh=`（内存紧张时先回收、必要时先杀本服务，而不是 sshd 等关键进程）。
 - **锁定版本部署时设 `MUSE2API_MANAGED_DEPLOYMENT=1`**：管理页的一键升级会拒绝执行（409），升级改为人工 `git checkout <commit>`、读 diff、重启。
 - **`usage` 恒为 0**：muse.ai 网页不返回 token 数。需要计量时在网关侧按请求计数，或定期读 `POST /admin/accounts/{id}/quota` 的周额度百分比（约 8 秒，会占用生成锁，别频繁调）。
 
@@ -612,7 +612,8 @@ Nginx 反代需把 `client_max_body_size` 调到 200M 左右，否则大素材�
 | `MUSE2API_CDP_PORT` | `19210` | 内部 CDP 调试通信端口 |
 | `MUSE2API_LOGIN_PROXY` | `空` | 邮箱刷新 Cookie 时的可选登录代理。留空则直连；匹配账号已保存代理时优先使用该账号代理。代理失败不会改直连 |
 | `MUSE2API_COOKIE_REFRESH_TIMEOUT` | `180` | 邮箱登录并等待新验证码的最长秒数 |
-| `MUSE2API_CONCURRENCY` | `2` | 最大并发生成任务数（支持随服务器资源自由调高，默认 2） |
+| `MUSE2API_CONCURRENCY` | `2` | 最大并发生成任务数（支持随服务器资源自由调高，默认 2）。画布可提交更多任务排队，但同时运行数不超过该值和空闲账号数 |
+| `MUSE2API_IMAGE_QUEUE` | `32` | 未完成图片任务上限（含排队与生成中）。只限制接纳，不增加浏览器并发 |
 | `MUSE2API_IMAGE_TIMEOUT` | `240` | 生图超时上限（秒） |
 | `MUSE2API_VIDEO_TIMEOUT` | `600` | 生视频超时上限（秒） |
 | `MUSE2API_CHAT_TIMEOUT` | `300` | 对话生成超时上限（秒） |
