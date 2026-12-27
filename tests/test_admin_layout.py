@@ -83,6 +83,9 @@ with tempfile.TemporaryDirectory(prefix='muse-layout-',dir=Path.home()) as home:
   for lang in (['zh'] if args.probe_only else ['zh','en']):
    if lang=='en':
     page.js("localStorage.setItem('muse2api_lang','en');location.reload()");wait("typeof LANG !== 'undefined' && LANG==='en' && document.querySelectorAll('#poolBody tr').length===8")
+   expected_title = 'lvovl · Studio Admin' if lang=='en' else 'lvovl · 工作台管理'
+   check(page.js("document.title")==expected_title,lang+': incorrect studio title')
+   check(page.js("document.querySelector('.logo img').naturalWidth>0"),lang+': missing lvovl logo')
    network.clear()
    server_state['mode']='update'
    page.js("loadRepoStatus(true)",await_promise=True)

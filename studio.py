@@ -11,7 +11,7 @@ import time
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
@@ -254,10 +254,30 @@ def valid_name(name):
     return bool(isinstance(name, str) and name and "/" not in name and "\\" not in name and ".." not in name and "\0" not in name)
 
 
+def _public_origin(base: str) -> str | None:
+    """Serialize the configured public URL as a browser Origin, without its path."""
+    if not base or any(c in base for c in ("@", "*", "\\", "\r", "\n", "\t")):
+        return None
+    try:
+        url = urlsplit(base)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            return None
+        host = url.hostname.encode("idna").decode("ascii")
+        port = url.port
+    except ValueError:
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and port != (443 if url.scheme == "https" else 80):
+        host += f":{port}"
+    return f"{url.scheme}://{host}"
+
+
 class BrowserBoundary:
     """Keep bearer CORS for third-party clients. Browser writes require our own JS."""
-    def __init__(self, app):
+    def __init__(self, app, public_base=""):
         self.app = app
+        self.public_origin = _public_origin(public_base)
         self.external = CORSMiddleware(app, allow_origins=["*"], allow_methods=["GET", "HEAD", "POST"],
                                        allow_headers=["*"], expose_headers=["*"])
 
@@ -269,11 +289,17 @@ class BrowserBoundary:
             return await self.external(scope, receive, send)
         req = Request(scope)
         if req.method not in ("GET", "HEAD", "OPTIONS"):
-            origin = req.headers.get("origin")
+            origins = req.headers.getlist("origin")
             host = req.headers.get("host")
+            # A TLS proxy may replace Host with its internal destination. Only
+            # the deployment's explicit public origin can authorize that case.
+            # Never derive a trusted host from client-supplied forwarding headers.
+            allowed = {self.public_origin, f"https://{host}"}
+            if scope.get("scheme") == "http" and self.public_origin != f"https://{host}":
+                allowed.add(f"http://{host}")
             if (req.headers.get("x-studio") != "1" or
-                    (origin and origin not in {f"https://{host}", f"http://{host}"}) or
-                    req.headers.get("sec-fetch-site") == "cross-site"):
+                    len(origins) > 1 or (origins and origins[0] not in allowed) or
+                    req.headers.get("sec-fetch-site") in ("cross-site", "same-site")):
                 return await JSONResponse({"detail": "仅允许同源请求"}, 403)(scope, receive, send)
 
         async def private(message):
@@ -333,8 +359,10 @@ def install(app, site, store, submit, media, thumbnail):
             db.execute("UPDATE users SET last_login=? WHERE id=?", (now(), u["id"]))
             audit(db, u["name"], "登录", u["name"])
         local = request.url.hostname in ("localhost", "127.0.0.1", "::1", "testserver")
+        secure = (not local or request.url.scheme == "https" or
+                  request.headers.get("origin", "").startswith("https://"))
         response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, httponly=True,
-                            secure=not local or request.url.scheme == "https", samesite="lax")
+                            secure=secure, samesite="lax")
         return {"user": public(u)}
 
     @app.post("/api/auth/logout")

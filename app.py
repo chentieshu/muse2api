@@ -1,4 +1,4 @@
-"""muse2api — 把 Muse(muse.ai) 网页免费账号的对话/生图/生视频额度反代成 API。
+"""lvovl 独立创作工作台与 Muse 模型 API。
 
 OpenAI 兼容:
   POST /v1/chat/completions          （文本 / 代码对话，支持 stream，可接 Codex）
@@ -11,6 +11,7 @@ OpenAI 兼容:
   GET    /admin/status
   GET    /admin/accounts
   POST   /admin/accounts            （单条 / 批量文本 / 批量数组）
+  POST   /admin/accounts/cookie-refresh  （邮箱 + 验证码地址刷新 Cookie）
   PATCH  /admin/accounts/{id}       （改标签、启用/禁用）
   DELETE /admin/accounts/{id}
   POST   /admin/accounts/{id}/test  （真实打开 muse.ai 验证会话是否有效）
@@ -70,6 +71,8 @@ from store import (
 )
 from generation_timing import QueuePolicy, QueueSettings, TaskTiming
 from proxy import normalize_server, request_proxy_context, split_proxy_url
+from cookie_refresh import (CookieRefreshChallenge, CookieRefreshError,
+                            refresh_account_cookies)
 from thumbnails import (VIDEO_FORMATS, ThumbnailUnavailable, clear_thumbnail,
                         source_version, video_thumbnail)
 
@@ -133,9 +136,9 @@ if not log.handlers:
     log.addHandler(_h)
 
 CFG.ensure_dirs()
-app = FastAPI(title="muse2api", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="lvovl", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 site = studio.Studio(CFG)
-app.add_middleware(studio.BrowserBoundary)
+app.add_middleware(studio.BrowserBoundary, public_base=CFG.public_base)
 
 store = Store(CFG)
 engine = MuseEngine(CFG)
@@ -750,6 +753,12 @@ class AccountPatch(BaseModel):
 
 class ProxyTestRequest(BaseModel):
     proxy: AccountProxy
+
+
+class CookieRefreshRequest(BaseModel):
+    email: str
+    verification_url: str
+    proxy: Any = None
 
 
 # ------------------------- 提示词构造 -------------------------
@@ -2759,6 +2768,34 @@ def list_accounts(_=Depends(site.owner)):
     return {"accounts": store.list_accounts(), "stats": store.stats()}
 
 
+@app.post("/admin/accounts/cookie-refresh")
+async def cookie_refresh_account(req: CookieRefreshRequest, _=Depends(site.owner)):
+    """Log into muse.ai with email + verification URL and save the cookies."""
+    proxy = req.proxy
+    if isinstance(proxy, dict) and proxy:
+        proxy = AccountProxy.model_validate(proxy).configuration()
+    elif isinstance(proxy, str):
+        proxy = proxy.strip() or None
+    else:
+        proxy = None
+
+    existing = store.find_account_by_email((req.email or "").strip())
+    if existing and existing["id"] in ACCOUNT_POOL.busy_accounts:
+        raise HTTPException(409, "账号正在执行任务或检测，请稍后再刷新 Cookie")
+
+    def _run():
+        return refresh_account_cookies(
+            store, engine, req.email, req.verification_url, proxy=proxy,
+            timeout=CFG.cookie_refresh_timeout)
+
+    try:
+        return await asyncio.to_thread(_run)
+    except CookieRefreshChallenge as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except CookieRefreshError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/admin/accounts")
 def add_account(req: AccountRequest, _=Depends(site.owner)):
     proxy = req.proxy.configuration() if req.proxy else None
@@ -3173,13 +3210,13 @@ def extension_zip(_=Depends(site.owner)):
             for name in sorted(names):
                 p = os.path.join(root, name)
                 relative_path = os.path.relpath(p, src).replace(os.sep, "/")
-                z.write(p, f"muse2api-extension/{relative_path}")
+                z.write(p, f"lvovl-extension/{relative_path}")
     buf.seek(0)
     return Response(
         content=buf.getvalue(),
         media_type="application/zip",
         headers={"Content-Disposition":
-                 'attachment; filename="muse2api-extension.zip"',
+                 'attachment; filename="lvovl-extension.zip"',
                  "Cache-Control": "no-store"})
 
 
@@ -3295,7 +3332,7 @@ def _admin_html() -> str:
     except OSError:
         return ("<!doctype html><meta charset=utf-8><body style='background:#0b0f19;"
                 "color:#e6e8ee;font-family:system-ui;padding:40px'>"
-                "<h2>muse2api</h2><p>管理页面文件 admin.html 缺失。</p>"
+                "<h2>lvovl</h2><p>管理页面文件 admin.html 缺失。</p>"
                 "<p>接口可用：<code>/v1/images/generations</code>、"
                 "<code>/v1/videos</code></p></body>")
 
@@ -3557,6 +3594,7 @@ REPO_URL = f"https://github.com/{REPO_SLUG}"
 MANAGED_DEPLOYMENT = os.environ.get("MUSE2API_MANAGED_DEPLOYMENT", "0") == "1"
 TRACKED_REPO_PATHS = [
     "app.py", "engine.py", "store.py", "cdp.py", "config.py", "proxy.py",
+    "cookie_refresh.py",
     "generation_timing.py", "thumbnails.py", "GENERATION_QUEUE.md", "VERSION_REPORTING.md",
     "admin.html", "workspace.html", "studio.py", "README.md", "version.json", "requirements.txt",
     "Dockerfile", "docker-compose.yml", ".env.example", ".gitignore",
@@ -3674,7 +3712,7 @@ def _git(args: list[str], timeout: int = 30):
 
 
 def _ensure_git_repo(token: str = ""):
-    """确保 BASE_DIR 已初始化为绑定 czg86389-hub/muse2api 的 Git 仓库。"""
+    """确保 BASE_DIR 已初始化为绑定所配置远端的 Git 仓库。"""
     git_dir = os.path.join(BASE_DIR, ".git")
     remote_url = f"https://x-access-token:{token}@github.com/{REPO_SLUG}.git" if token else f"{REPO_URL}.git"
     if not os.path.isdir(git_dir):

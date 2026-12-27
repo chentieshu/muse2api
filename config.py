@@ -1,4 +1,4 @@
-"""muse2api 配置。"""
+"""lvovl 配置，沿用 MUSE2API_* 环境变量。"""
 from __future__ import annotations
 
 import os
@@ -79,6 +79,8 @@ class Config:
     extra_path: str = field(default_factory=lambda: _env("MUSE2API_EXTRA_PATH", "/snap/bin"))
     site_url: str = field(default_factory=lambda: _env("MUSE2API_SITE", "https://muse.ai/"))
     login_wait: int = field(default_factory=lambda: int(_env("MUSE2API_LOGIN_WAIT", "60")))
+    cookie_refresh_timeout: int = field(
+        default_factory=lambda: int(_env("MUSE2API_COOKIE_REFRESH_TIMEOUT", "180")))
 
     # 浏览器 profile 根目录。
     # 踩过的坑：snap 版 chromium 受 AppArmor 约束，只能读写 $HOME 下的路径。
@@ -93,7 +95,7 @@ class Config:
     # 鉴权
     api_key: str = field(default_factory=lambda: _env("MUSE2API_KEY", "").strip())
 
-    # 对外地址（管理页面显示「接入地址」用；留空则页面用当前域名兜底）
+    # 对外地址，用于 API 链接和代理改写 Host 后的工作台来源校验。
     public_base: str = field(
         default_factory=lambda: _env("MUSE2API_PUBLIC_BASE", ""))
 
