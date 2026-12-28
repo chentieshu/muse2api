@@ -374,6 +374,46 @@ def queue_ahead(store, task) -> int:
     return ahead
 
 
+_SECRET_VALUE_RE = re.compile(
+    r"(?i)\b(?:hatch_sess|hatch_gw|hatch_vml|__Host-hatch_one_tap|hatch_native_auth_device|"
+    r"authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|cookie)\b\s*[:=]\s*([^\s,;]+)"
+)
+_PROXY_CRED_RE = re.compile(r"://([^/\s:@]+):([^/\s@]+)@")
+_LONG_SECRET_RE = re.compile(r"\b(?:[A-Za-z0-9_\-]{32,}|[A-Fa-f0-9]{32,})\b")
+_INTERNAL_PATH_RE = re.compile(r"(?:/opt/|/home/|/tmp/|/var/|\\\\)[^\s]+")
+_USEFUL_ERROR_MARKERS = (
+    "找不到上传控件", "找不到聊天输入框", "页面尚未就绪", "页面加载超时",
+    "页面网关连接超时", "Connecting...", "提示词发送未确认", "提示词没有发出去",
+    "等待生成超时", "参考素材", "参考图", "附加参考", "上传未确认",
+    "未确认会话失效", "重新登录", "重新导入 cookie", "账号代理", "代理",
+    "额度", "地区", "使用政策", "无法生成", "拒绝", "不可用", "过载",
+    "503", "任务已取消", "服务重启", "没有可用的生成账号", "排队时限",
+    "生成时限已到", "生成准备超时", "任务准备超时", "没有其他可用账号",
+    "等待空闲账号超时", "素材", "提示词", "Muse", "muse.ai",
+)
+_GENERIC_FAILED = "生成未完成，请稍后重试。若多次失败，请联系管理员。"
+
+
+def public_task_error(raw) -> str:
+    """Return a canvas-safe failure reason without cookies, tokens or internals."""
+    text = " ".join(str(raw or "").split())
+    if not text:
+        return _GENERIC_FAILED
+    text = _PROXY_CRED_RE.sub("://***:***@", text)
+    text = _SECRET_VALUE_RE.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + "[已隐藏]", text)
+    text = _INTERNAL_PATH_RE.sub("[路径已隐藏]", text)
+    text = _LONG_SECRET_RE.sub("[已隐藏]", text)
+    text = text.strip(" ;,")
+    if not text or text in {"[已隐藏]", "[路径已隐藏]"}:
+        return _GENERIC_FAILED
+    useful = any(marker.lower() in text.lower() for marker in _USEFUL_ERROR_MARKERS)
+    if not useful:
+        return _GENERIC_FAILED
+    if len(text) > 240:
+        text = text[:240].rstrip() + "…"
+    return text
+
+
 def task_view(task, store=None):
     row = {k: task.get(k) for k in (
         "id", "kind", "prompt", "size", "duration", "status", "created_at", "updated_at", "has_reference")}
@@ -392,7 +432,7 @@ def task_view(task, store=None):
         if valid_name(name):
             row["url"] = web_url(name)
     elif row["status"] == "failed":
-        row["error"] = "生成未完成，请检查提示词和素材，或联系管理员。"
+        row["error"] = public_task_error(task.get("error") or task.get("last_error"))
     return row
 
 
