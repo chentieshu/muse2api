@@ -1780,7 +1780,12 @@ def _record_generation_failure(cur_acc: dict, exc: Exception, kind: str = "video
             else:
                 store.mark(cur_acc["id"], True, f"过载期间任务超时: {str(exc)[:180]}")
         else:
-            store.mark(cur_acc["id"], True, f"任务异常: {str(exc)[:200]}")
+            note = str(exc)
+            if any(marker in note for marker in ("找不到上传控件", "找不到聊天输入框", "页面尚未就绪")):
+                # Missing composer controls are a page-ready problem, not a dead cookie.
+                store.mark(cur_acc["id"], True, f"页面控件未就绪: {note[:180]}")
+            else:
+                store.mark(cur_acc["id"], True, f"任务异常: {note[:200]}")
         try:
             engine.reset_thread()
         except Exception:

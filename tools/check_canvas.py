@@ -40,7 +40,9 @@ def run(tmp, screenshots):
         if not release.wait(30):
             raise RuntimeError("fixture timeout")
         if "FAIL" in prompt:
-            raise RuntimeError("private account failure")
+            raise RuntimeError(
+                "找不到上传控件；页面尚未就绪，未确认会话失效 "
+                "hatch_sess=SUPERSECRETCOOKIEVALUE")
         ext = "png" if kind=="image" else "webm"
         p = Path(app.CFG.media_dir) / (uuid.uuid4().hex+"."+ext)
         shutil.copyfile(tmp+"/sample."+ext,p)
@@ -219,7 +221,20 @@ def run(tmp, screenshots):
             member.fill(".mc-dock textarea","FAIL")
             member.click(".mc-submit")
             member.wait_for_selector("[data-phase=failed]")
-            assert "private account" not in member.inner_text("body")
+            failed_card = member.locator(".mc-card[data-phase=failed]")
+            expect(failed_card.locator(".mc-placeholder small")).to_contain_text("找不到上传控件")
+            failed_text = failed_card.inner_text()
+            assert "请检查提示词和素材" not in failed_text, failed_text
+            body = member.inner_text("body")
+            assert "SUPERSECRETCOOKIEVALUE" not in body
+            assert "hatch_sess=SUPERSECRETCOOKIEVALUE" not in body
+            task = member.evaluate("""async () => {
+                const jobs = await fetch('/api/tasks', {headers:{'X-Studio':'1'}}).then(r=>r.json());
+                return jobs.tasks.find(t => t.status==='failed');
+            }""")
+            assert task and "找不到上传控件" in task["error"], task
+            assert "SUPERSECRETCOOKIEVALUE" not in task["error"]
+            assert "请检查提示词和素材" not in task["error"]
             expect(member.locator(".mc-floating [data-cmd=reuse]")).to_have_text("重新编辑")
             member.click(".mc-card[data-phase=failed] [data-cmd=reuse]")
             expect(member.locator(".mc-dock textarea")).to_have_value("FAIL")

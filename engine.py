@@ -51,6 +51,9 @@ _MIB = 1024 * 1024
 # 且前端仅支持自动压缩 JPEG/PNG（超预算的 WEBP 会直接报错拒收）。
 # 上传前按 7 MiB 预算做公平分配并预转码为 JPEG，留出 1 MiB 安全余量。
 MUSE_IMAGE_INLINE_BUDGET_BYTES = 7 * _MIB
+# Composer controls can mount after the first paint. Wait before treating a
+# missing textarea or file input as a hard generation failure.
+COMPOSER_READY_WAIT = 12.0
 _IMAGE_COMPRESS_STEPS = (
     (4096, 3),
     (3072, 4),
@@ -1196,8 +1199,9 @@ class MuseEngine:
         对于纯文本对话（for_chat=True），若当前热页面无附件、无卡死且气泡数较少，直接复用现有热连接以实现 2s 级秒回。"""
         if not self.page:
             return
+        needs_nav = True
         try:
-            needs_nav = self.page.js("""(function(forChat){
+            needs_nav = bool(self.page.js("""(function(forChat){
                 var d = document.querySelector('[role="dialog"]');
                 if (d) {
                     // 优先点明确的关闭按钮；视频查看器里第一个按钮可能是「下载」，不能盲点
@@ -1224,20 +1228,32 @@ class MuseEngine:
                     return bubbleCount >= 24;
                 }
                 return (window.location.pathname !== '/thread/new') || bubbleCount > 0;
-            })(%s)""" % ("true" if for_chat else "false"))
-            if needs_nav:
-                self.page.send("Page.navigate", {"url": "https://muse.ai/thread/new"})
-                t_end = time.time() + 10.0
-                while time.time() < t_end:
-                    time.sleep(0.08)
-                    ready = self.page.js("""(function(){
-                        return document.readyState === 'complete'
-                            && !!document.querySelector('textarea')
-                            && document.querySelectorAll('div[class*="hatch-chat-groupable-bubble"]').length === 0;
-                    })()""")
-                    if ready:
-                        break
-                self._wait_ws_ready(self.page, timeout=12.0)
+            })(%s)""" % ("true" if for_chat else "false")))
+        except Exception:
+            # A transient execution-context error is not proof the composer is gone.
+            needs_nav = True
+        if not needs_nav:
+            return
+        try:
+            self.page.send("Page.navigate", {"url": "https://muse.ai/thread/new"})
+        except Exception:
+            log.warning("重置 Muse 会话时导航失败，继续等待输入框就绪")
+        t_end = time.time() + 10.0
+        while time.time() < t_end:
+            time.sleep(0.08)
+            try:
+                ready = self.page.js("""(function(){
+                    return document.readyState === 'complete'
+                        && !!document.querySelector('textarea')
+                        && document.querySelectorAll('div[class*="hatch-chat-groupable-bubble"]').length === 0;
+                })()""")
+            except Exception:
+                # Navigation destroys the previous context; keep waiting for the new page.
+                continue
+            if ready:
+                break
+        try:
+            self._wait_ws_ready(self.page, timeout=12.0)
         except Exception:
             pass
 
@@ -1630,6 +1646,7 @@ class MuseEngine:
 
     def _send(self, prompt: str):
         # 1. 确保 textarea 滚动到视口中央并获得真实焦点
+        self._wait_composer_ready(need_upload=False)
         try:
             self.page.js("""(function(){
                 var ta = document.querySelector('textarea');
@@ -1642,11 +1659,15 @@ class MuseEngine:
             pass
         time.sleep(0.1)
 
-        rect = self.page.js(
-            "(function(){var t=document.querySelector('textarea');if(!t)return null;"
-            "var r=t.getBoundingClientRect();"
-            "return JSON.stringify({x:Math.round(r.left+r.width/2),"
-            "y:Math.round(r.top+r.height/2)});})()")
+        rect = None
+        try:
+            rect = self.page.js(
+                "(function(){var t=document.querySelector('textarea');if(!t)return null;"
+                "var r=t.getBoundingClientRect();"
+                "return JSON.stringify({x:Math.round(r.left+r.width/2),"
+                "y:Math.round(r.top+r.height/2)});})()")
+        except Exception:
+            rect = None
         if not rect:
             raise MuseGenerationError("找不到聊天输入框；请检查页面加载、服务器网络和账号代理，未确认会话失效")
         c = json.loads(rect)
@@ -2488,6 +2509,7 @@ class MuseEngine:
         self.ensure_page(cookies, expires, account_id=account_id)
         self.reset_thread(for_chat=True)
         refs = list(reference_images or [])
+        self._wait_composer_ready(need_upload=bool(refs))
         upload = self._attach_images(refs) if refs else None
         try:
             yield from self._chat_stream_turn(prompt, timeout, stop_event)
@@ -2870,14 +2892,63 @@ class MuseEngine:
         }
     """
 
-    _FILE_INPUT_JS = "(function(){" + _COMPOSER_ROOTS_JS + """
-        var inputs = Array.from(document.querySelectorAll('input[type="file"]'));
-        var roots = __composerRoots();
-        for (var r of roots) {
-            var hit = inputs.find(function(x){ return r.contains(x); });
-            if (hit) return hit;
+    _FILE_INPUT_FINDER_JS = """
+        var __historyBubble = '[class*=chat-user-bubble], [class*="group/msg"], [class*=hatch-chat-groupable-bubble]';
+        function __collectFileInputs(root, out){
+            if (!root) return;
+            var scope = root.querySelectorAll ? root : null;
+            if (!scope) return;
+            Array.from(scope.querySelectorAll('input[type="file"]')).forEach(function(inp){
+                if (!inp.closest(__historyBubble)) out.push(inp);
+            });
+            Array.from(scope.querySelectorAll('*')).forEach(function(el){
+                if (el.shadowRoot) __collectFileInputs(el.shadowRoot, out);
+            });
         }
-        return null;
+        function __composerFileInput(){
+            var inputs = [];
+            __collectFileInputs(document, inputs);
+            var roots = __composerRoots();
+            for (var r of roots) {
+                var hit = inputs.find(function(x){ return r.contains(x) || (r.shadowRoot && r.shadowRoot.contains(x)); });
+                if (hit) return hit;
+            }
+            var ta = document.querySelector('textarea');
+            var scope = ta ? (ta.closest('form,main,[role="main"],section') || ta.parentElement) : null;
+            if (scope) {
+                var scoped = [];
+                __collectFileInputs(scope, scoped);
+                if (scoped.length) return scoped[0];
+            }
+            return null;
+        }
+    """
+
+    _FILE_INPUT_JS = "(function(){" + _COMPOSER_ROOTS_JS + _FILE_INPUT_FINDER_JS + """
+        return __composerFileInput();
+    })()"""
+
+    _COMPOSER_ATTACH_JS = "(function(){" + _COMPOSER_ROOTS_JS + """
+        var rx = /attach|upload|添加附件|上传|添加图片|插入图片|image|file|media|照片/i;
+        var skip = /send|发送|remove|移除|删除|stop|停止|download|下载|feedback/i;
+        function visible(e){
+            return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+        }
+        var roots = __composerRoots();
+        var ta = document.querySelector('textarea');
+        if (ta) {
+            var scope = ta.closest('form,main,[role="main"],section') || ta.parentElement;
+            if (scope && roots.indexOf(scope) === -1) roots.push(scope);
+        }
+        for (var r of roots) {
+            var btn = Array.from(r.querySelectorAll('button,[role="button"],label')).find(function(b){
+                if (!visible(b) || b.closest('[class*=chat-user-bubble],[class*="group/msg"],[class*=hatch-chat-groupable-bubble]')) return false;
+                var text = ((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.innerText || '')).trim();
+                return text && rx.test(text) && !skip.test(text);
+            });
+            if (btn) { btn.click(); return true; }
+        }
+        return false;
     })()"""
 
     _ATTACHED_COUNT_JS = "(function(){" + _COMPOSER_ROOTS_JS + """
@@ -2952,13 +3023,114 @@ class MuseEngine:
                 out[file_pos] = (index, new_data, new_mime)
         return out, extra_hashes
 
+    def _composer_ready_timeout(self) -> float:
+        try:
+            raw = os.environ.get("MUSE2API_COMPOSER_WAIT", "")
+            if raw.strip():
+                return max(0.4, float(raw))
+        except ValueError:
+            pass
+        return float(COMPOSER_READY_WAIT)
+
+    def _page_js_safe(self, expr: str, default=None):
+        if not self.page:
+            return default
+        try:
+            return self.page.js(expr)
+        except Exception:
+            return default
+
+    def _composer_file_input_id(self) -> str | None:
+        if not self.page:
+            return None
+        try:
+            res = self.page.send("Runtime.evaluate", {
+                "expression": self._FILE_INPUT_JS, "returnByValue": False})
+        except Exception:
+            return None
+        result = (res.get("result", {}) or {}).get("result", {}) or {}
+        if result.get("subtype") == "null" or not result.get("objectId"):
+            return None
+        return result.get("objectId")
+
+    def _composer_block_reason(self) -> str:
+        """Return login/proxy only when the page itself shows that state."""
+        body = str(self._page_js_safe(
+            "document.body ? document.body.innerText.slice(0,1200) : ''", "") or "").lower()
+        if re.search(r"err_(?:proxy|tunnel)|proxy authentication|代理认证失败", body, re.I):
+            return "proxy"
+        has_textarea = bool(self._page_js_safe("!!document.querySelector('textarea')", False))
+        if (not has_textarea) and re.search(
+                r"log in|sign in|create an account|登录|use another account", body):
+            return "login"
+        if "connecting..." in body:
+            return "connecting"
+        return ""
+
+    def _wait_composer_ready(self, need_upload: bool = False, timeout: float | None = None) -> None:
+        """Wait for the chat composer, and optionally its file input, before failing.
+
+        A missing control is treated as a transient page-ready problem. It is not
+        evidence that the account cookie expired.
+        """
+        if not self.page:
+            return
+        wait_for = self._composer_ready_timeout() if timeout is None else timeout
+        deadline = time.time() + wait_for
+        started = time.time()
+        clicked_attach = False
+        last_state = "starting"
+        while time.time() < deadline:
+            blocked = self._composer_block_reason()
+            if blocked == "login":
+                raise MuseAuthError("此账号的 Muse 页面要求重新登录，无法据此判断是否受限；"
+                                    "请用浏览器扩展重新导入 cookie")
+            if blocked == "proxy":
+                raise MuseProxyError("账号代理浏览器连接失败，请检查节点或认证；未回退直连")
+            textarea_ready = bool(self._page_js_safe(
+                """(function(){
+                    var ta = document.querySelector('textarea');
+                    if (!ta || ta.disabled) return false;
+                    var h = document.querySelector('[data-hatch-shell-hydration-state]');
+                    if (h && h.getAttribute('data-hatch-shell-hydration-state') !== 'hydrated') return false;
+                    var b = document.body ? (document.body.innerText || '') : '';
+                    return b.indexOf('Connecting...') === -1;
+                })()""",
+                False))
+            if textarea_ready and not need_upload:
+                return
+            if textarea_ready and need_upload:
+                if self._composer_file_input_id():
+                    return
+                last_state = "no-file-input"
+                if not clicked_attach and time.time() - started >= 1.5:
+                    try:
+                        clicked_attach = bool(self.page.js(self._COMPOSER_ATTACH_JS))
+                    except Exception:
+                        clicked_attach = True
+            else:
+                last_state = blocked or ("no-textarea" if not textarea_ready else "waiting")
+            time.sleep(0.12)
+        snapshot = self._page_js_safe(
+            """JSON.stringify({
+                readyState: document.readyState,
+                textarea: !!document.querySelector('textarea'),
+                fileInputs: document.querySelectorAll('input[type=file]').length,
+                path: location.pathname
+            })""",
+            "")
+        log.warning("Muse composer not ready after wait (need_upload=%s, state=%s, snapshot=%s)",
+                    need_upload, last_state, snapshot)
+        if need_upload and self._page_js_safe("!!document.querySelector('textarea')", False):
+            raise MuseGenerationError("找不到上传控件；页面尚未就绪，未确认会话失效")
+        raise MuseGenerationError("找不到聊天输入框；请检查页面加载、服务器网络和账号代理，未确认会话失效")
+
     def _set_input_files(self, paths: list[str]):
         """用 CDP 直接把磁盘文件交给上传控件（大视频不再经 base64 注入页面）。"""
-        res = self.page.send("Runtime.evaluate", {
-            "expression": self._FILE_INPUT_JS, "returnByValue": False})
-        object_id = (res.get("result", {}).get("result", {}) or {}).get("objectId")
+        self._wait_composer_ready(need_upload=True)
+        object_id = self._composer_file_input_id()
         if not object_id:
-            raise MuseGenerationError("找不到上传控件，已停止生成")
+            raise MuseGenerationError("找不到上传控件；页面尚未就绪，未确认会话失效")
         self.page.send("DOM.setFileInputFiles",
                        {"files": paths, "objectId": object_id}, timeout=60)
 
@@ -3070,8 +3242,9 @@ class MuseEngine:
         deadline = time.monotonic() + timeout
         self.ensure_page(cookies, expires, account_id=account_id)
         self.reset_thread(for_chat=False)
-        self._scroll_bottom()
         refs = list(reference_images or ([] if not reference_image else [reference_image]))
+        self._wait_composer_ready(need_upload=bool(refs))
+        self._scroll_bottom()
         upload = self._attach_images(refs) if refs else None
         if not refs:
             self._clear_attachments()
